@@ -27,6 +27,8 @@ export const Paleta = {
   tintaSecundaria: '#736A60',
   fondo: '#FAF6F1',
   superficie: '#FFFFFF',
+  superficieElevada: '#FFFCFA',   // tarjetas que "flotan" (ligerísimo tinte cálido)
+  superficieHundida: '#F6F1EA',   // zonas de agrupación (cabecera de tabla)
   borde: '#E7DFD4',
   gris: '#8A8178',
   grisSuave: '#EFEDEA',
@@ -45,10 +47,10 @@ const coloresClaro = {
   onBackground: Paleta.tinta,
   surface: Paleta.superficie,
   onSurface: Paleta.tinta,
-  surfaceContainerLowest: '#FFFFFF',
-  surfaceContainer: '#F6F1EA',
+  surfaceContainerLowest: Paleta.superficieElevada,
+  surfaceContainer: Paleta.superficieHundida,
   surfaceContainerHigh: '#F1EAE1',
-  outline: '#D8CFC4',
+  outline: Paleta.borde,
   outlineVariant: '#EAE3D9',
   error: Paleta.rojo,
   onError: '#FFFFFF',
@@ -67,11 +69,13 @@ const coloresOscuro = {
   onBackground: '#F1EAE1',
   surface: '#1F1A15',
   onSurface: '#F1EAE1',
-  surfaceContainerLowest: '#12100C',
-  surfaceContainer: '#27211B',
+  surfaceContainerLowest: '#1A1612',      // equivalente a superficieElevada en dark
+  surfaceContainer: '#231D18',            // equivalente a superficieHundida en dark
   surfaceContainerHigh: '#2E2822',
   outline: '#4D443A',
   outlineVariant: '#352E26',
+  error: Paleta.rojo,
+  onError: '#FFFFFF',
 };
 
 /** Tema claro de Material 3 tintado a la marca (react-native-paper). */

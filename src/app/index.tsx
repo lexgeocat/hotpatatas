@@ -8,10 +8,11 @@ import { StatKpi } from '@/components/stat-kpi';
 import { BarrasSimples, type DatoBarra } from '@/components/barras-simples';
 import { CardProducto } from '@/components/card-producto';
 import { Paleta } from '@/constants/tema';
-import { Esp, Radio, estilos, txt } from '@/constants/estilos';
+import { Esp, Radio, estilos, txt, Sombra } from '@/constants/estilos';
 import { formatearBs, formatearNumero, formatearPct } from '@/utils/calculos';
 import { datosInicio, presupuestoVigente, leerAjuste } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 type EstadoPresupuesto = 'ok' | 'alerta' | 'excedido';
 
@@ -40,16 +41,18 @@ export default function Dashboard() {
       subtitulo="Control de insumos"
       refrescando={refrescando}
       onRefrescar={recargar}>
-      {/* KPIs principales — 2 tarjetas */}
+      {/* KPIs principales — 2 tarjetas (hero) */}
       <View style={styles.kpisContainer}>
         <View style={styles.kpisRow}>
           <StatKpi
+            hero
             etiqueta="Margen de insumos — hoy"
             valor={formatearBs(kpis.gananciaHoy)}
             color={kpis.gananciaHoy >= 0 ? Paleta.verde : Paleta.rojo}
             detalle={kpis.gananciaAyer >= 0 ? `+${formatearBs(kpis.gananciaAyer)} ayer` : formatearBs(kpis.gananciaAyer)}
           />
           <StatKpi
+            hero
             etiqueta="Valor interno hoy"
             valor={formatearBs(kpis.ventasHoy)}
             detalle={`${formatearNumero(kpis.unidadesHoy)} u`}
@@ -60,9 +63,9 @@ export default function Dashboard() {
       {/* KPI extra: equivalente en pollos (referencial) */}
       {pollosEquivalentes > 0 && (
         <View style={styles.pollosContainer}>
-          <Card style={[estilos.tarjeta, styles.kpiPollos]}>
+          <Card style={[estilos.tarjetaHero, styles.kpiPollos]}>
             <View style={styles.pollosContenido}>
-              <Text style={styles.pollosIcon}>🍗</Text>
+              <SFIcon nombre="fork-knife" tamaño={32} color={Paleta.terracota} peso="bold" />
               <View>
                 <Text style={styles.pollosLabel}>Equivalente en pollos vendidos (referencial)</Text>
                 <Text style={styles.pollosValor}>{pollosEquivalentes} pollos × Bs {valorPollo.toFixed(0)}</Text>
@@ -75,11 +78,11 @@ export default function Dashboard() {
         </View>
       )}
 
-      {/* Presupuesto vigente */}
+      {/* Presupuesto vigente — tarjeta con espina de color según estado */}
       {presupuesto && (
         <View style={styles.presupuestoContainer}>
           <Link href="/presupuesto" asChild>
-            <Card style={[estilos.tarjeta, styles.presupuestoCard]}>
+            <Card style={[estilos.tarjeta, styles.presupuestoCard, { borderLeftWidth: 3, borderLeftColor: colorEstado(presupuesto.estado as EstadoPresupuesto) }]}>
               <View style={styles.presupuestoHeader}>
                 <Text style={styles.presupuestoTitulo}>Presupuesto del periodo</Text>
                 <BadgeEstado estado={presupuesto.estado as EstadoPresupuesto} />
@@ -133,10 +136,13 @@ export default function Dashboard() {
         <BarrasSimples datos={barras} altura={96} />
       </Card>
 
-      {/* Stock por debajo del mínimo */}
+      {/* Stock por debajo del mínimo — ícono vectorial */}
       <View style={styles.stockContainer}>
         <View style={estilos.filaEntre}>
-          <Text style={txt.seccion()}>{hayStockBajo ? '⚠ Reposición pendiente' : 'Inventario saludable'}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.xs }}>
+            {hayStockBajo && <SFIcon nombre="alert-circle-outline" tamaño={18} color={Paleta.rojo} peso="bold" />}
+            <Text style={txt.seccion()}>{hayStockBajo ? 'Reposición pendiente' : 'Inventario saludable'}</Text>
+          </View>
           {hayStockBajo && (
             <Link href="/inventario" asChild style={{ paddingVertical: Esp.sm }}>
               <Text style={{ color: Paleta.terracota, fontWeight: '600', fontSize: 11 }}>Ver todo</Text>
@@ -150,18 +156,18 @@ export default function Dashboard() {
         ) : null}
       </View>
 
-      {/* Accesos rápidos */}
+      {/* Accesos rápidos — íconos vectoriales grandes */}
       <View style={styles.quickLinksContainer}>
         <Link href="/movimientos" asChild>
           <View style={styles.quickCard}>
-            <Text style={{ fontSize: 24 }}>🔄</Text>
+            <SFIcon nombre="arrow-up-arc" tamaño={32} color={Paleta.terracota} peso="bold" />
             <Text style={txt.cuerpo({ fontWeight: '600', marginTop: Esp.xs })}>Movimientos</Text>
             <Text style={txt.secundario()}>Entradas y salidas</Text>
           </View>
         </Link>
         <Link href="/reportes" asChild>
           <View style={styles.quickCard}>
-            <Text style={{ fontSize: 24 }}>📊</Text>
+            <SFIcon nombre="chart-bar" tamaño={32} color={Paleta.terracota} peso="bold" />
             <Text style={txt.cuerpo({ fontWeight: '600', marginTop: Esp.xs })}>Reportes</Text>
             <Text style={txt.secundario()}>Día · semana · mes</Text>
           </View>
@@ -175,7 +181,7 @@ function BadgeEstado({ estado }: { estado: EstadoPresupuesto }) {
   const colores = {
     ok: { bg: Paleta.verdeSuave, txt: Paleta.verdeOscuro, label: 'OK' },
     alerta: { bg: Paleta.amarilloSuave, txt: Paleta.amarilloOscuro, label: '⚠ 90%' },
-    excedido: { bg: Paleta.rojoSuave, txt: Paleta.rojo, label: '🔴 Excedido' },
+    excedido: { bg: Paleta.rojoSuave, txt: Paleta.rojo, label: 'Excedido' },
   };
   const c = colores[estado];
   return (
@@ -197,7 +203,6 @@ const styles = StyleSheet.create({
   pollosContainer: { marginBottom: Esp.lg },
   kpiPollos: { backgroundColor: Paleta.terracotaMuySuave },
   pollosContenido: { flexDirection: 'row', alignItems: 'center', gap: Esp.md, marginBottom: Esp.xs },
-  pollosIcon: { fontSize: 28 },
   pollosLabel: { fontSize: 12, color: Paleta.tintaSecundaria },
   pollosValor: { fontSize: 18, fontWeight: '700', color: Paleta.terracota },
   pollosNota: { fontSize: 10, color: Paleta.tintaSecundaria, fontStyle: 'italic' },
@@ -217,16 +222,16 @@ const styles = StyleSheet.create({
   stockContainer: { marginTop: Esp.xl, marginBottom: Esp.md },
   quickLinksContainer: { marginTop: Esp.xl, gap: Esp.md },
   quickCard: {
-    backgroundColor: Paleta.superficie,
+    backgroundColor: Paleta.superficieElevada,
     borderRadius: Radio.lg,
-    borderWidth: 1,
-    borderColor: Paleta.borde,
+    borderWidth: 0,
     padding: Esp.lg,
     alignItems: 'center',
     justifyContent: 'center',
     minWidth: 140,
     height: 100,
     flex: 1,
+    ...Sombra.suave,
   },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
 });

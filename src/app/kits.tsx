@@ -8,6 +8,7 @@ import { Paleta } from '@/constants/tema';
 import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { listarKitsVenta, crearKitVenta, actualizarKitVenta, eliminarKitVenta } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 export default function Kits() {
   const notificarCambio = useDatos((s) => s.notificarCambio);
@@ -140,7 +141,7 @@ export default function Kits() {
         {kits.length === 0 ? (
           <Card style={estilos.tarjeta}>
             <View style={{ alignItems: 'center', paddingVertical: Esp.xxl, gap: Esp.md }}>
-              <Text style={{ fontSize: 32 }}>📦</Text>
+              <SFIcon nombre="shippingbox" tamaño={48} color={Paleta.terracota} peso="bold" />
               <Text style={txt.cuerpo()}>No hay kits configurados</Text>
               <Text style={txt.secundario()}>Creá un kit para automatizar el registro de ventas</Text>
             </View>

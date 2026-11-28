@@ -118,7 +118,7 @@ export default function Movimientos() {
         {/* Lista */}
         {movimientos.length === 0 ? (
           <EstadoVacio
-            icono="📋"
+            icono="clipboard-text-outline"
             titulo="Sin movimientos"
             detalle={tipo !== 'todos' || productoId ? 'Probá con otros filtros' : 'Registrá la primera entrada, salida o merma'}
           />

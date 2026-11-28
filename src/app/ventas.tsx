@@ -9,6 +9,7 @@ import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { formatearBs, formatearNumero } from '@/utils/calculos';
 import { listarKitsVenta, registrarVentaKit, obtenerKitVenta } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 export default function Ventas() {
   const { kit } = useLocalSearchParams<{ kit?: string }>();
@@ -101,7 +102,7 @@ export default function Ventas() {
                 value={cantidad}
                 onChangeText={setCantidad}
                 placeholder="0"
-                left={<TextInput.Affix text="🍗" />}
+                left={<View style={{ paddingRight: Esp.xs }}><SFIcon nombre="fork-knife" tamaño={18} color={Paleta.terracota} peso="bold" /></View>}
                 style={{ backgroundColor: Paleta.superficie }}
                 outlineColor={Paleta.borde}
                 activeOutlineColor={Paleta.terracota}

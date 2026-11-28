@@ -12,6 +12,7 @@ import {
 } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
 import { formatearBs, formatearPct } from '@/utils/calculos';
+import { SFIcon } from '@/components/Icono';
 
 type EstadoPresupuesto = 'ok' | 'alerta' | 'excedido';
 
@@ -237,14 +238,17 @@ export default function Presupuesto() {
 
 function BadgeEstado({ estado }: { estado: EstadoPresupuesto }) {
   const colores = {
-    ok: { bg: Paleta.verdeSuave, txt: Paleta.verdeOscuro, label: 'OK' },
-    alerta: { bg: Paleta.amarilloSuave, txt: Paleta.amarilloOscuro, label: '⚠ 90%' },
-    excedido: { bg: Paleta.rojoSuave, txt: Paleta.rojo, label: '🔴 Excedido' },
+    ok: { bg: Paleta.verdeSuave, txt: Paleta.verdeOscuro, label: 'OK', icono: 'checkmark-circle-fill' },
+    alerta: { bg: Paleta.amarilloSuave, txt: Paleta.amarilloOscuro, label: '90%', icono: 'alert-circle-outline' },
+    excedido: { bg: Paleta.rojoSuave, txt: Paleta.rojo, label: 'Excedido', icono: 'alert-circle-fill' },
   };
   const c = colores[estado];
   return (
     <View style={[styles.badge, { backgroundColor: c.bg }]}>
-      <Text style={[txt.caption(), { color: c.txt, fontWeight: '700' }]}>{c.label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+        <SFIcon nombre={c.icono} tamaño={10} color={c.txt} peso="bold" />
+        <Text style={[txt.caption(), { color: c.txt, fontWeight: '700' }]}>{c.label}</Text>
+      </View>
     </View>
   );
 }

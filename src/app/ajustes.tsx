@@ -19,6 +19,7 @@ import {
   exportarCopiaJson,
 } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 type Categoria = ReturnType<typeof listarCategorias>[0];
 
@@ -179,7 +180,10 @@ export default function Ajustes() {
 
       {/* Modo Dueño / PIN */}
       <Card style={[estilos.tarjeta, { marginBottom: Esp.lg }]}>
-        <Text style={txt.seccion()}>🔐 Modo dueño (solo lectura)</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.xs }}>
+          <SFIcon nombre="lock-fill" tamaño={18} color={Paleta.terracota} peso="bold" />
+          <Text style={txt.seccion()}>Modo dueño (solo lectura)</Text>
+        </View>
         <Text style={[txt.secundario(), { marginTop: 2, marginBottom: Esp.md }]}>
           Oculta botones de registrar entradas/salidas. Ideal para que el dueño audite sin cambios accidentales.
         </Text>

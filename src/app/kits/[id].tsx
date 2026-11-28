@@ -9,6 +9,7 @@ import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { formatearNumero } from '@/utils/calculos';
 import { obtenerKitVenta, agregarItemKit, actualizarItemKit, eliminarItemKit, listarProductos } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 export default function KitDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -137,7 +138,7 @@ export default function KitDetalle() {
       {kit.items.length === 0 ? (
         <Card style={estilos.tarjeta}>
           <View style={{ alignItems: 'center', paddingVertical: Esp.xxl, gap: Esp.md }}>
-            <Text style={{ fontSize: 32 }}>📦</Text>
+            <SFIcon nombre="shippingbox" tamaño={48} color={Paleta.terracota} peso="bold" />
             <Text style={txt.cuerpo()}>El kit no tiene insumos</Text>
             <Text style={txt.secundario()}>Agregá los productos que se consumen por cada {kit.unidadVenta}</Text>
           </View>
@@ -199,7 +200,7 @@ export default function KitDetalle() {
       {/* Acceso rápido a ventas */}
       {kit.items.length > 0 && kit.activo && (
         <Button mode="contained" icon="cart-plus" style={{ backgroundColor: Paleta.terracota, marginTop: Esp.xl }} contentStyle={{ borderRadius: Radio.md, height: 52 }} onPress={() => router.push('/ventas' as any, { kit: kit.id } as any)}>
-            <Text style={{ fontSize: 16, fontWeight: '600' }}>🛒  Registrar venta con este kit</Text>
+            <Text style={{ fontSize: 16, fontWeight: '600' }}>Registrar venta con este kit</Text>
           </Button>
       )}
     </Pantalla>

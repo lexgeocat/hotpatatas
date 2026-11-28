@@ -9,6 +9,7 @@ import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { formatearBs, formatearCosto, formatearNumero, parsearDecimal, salidaSuperaStock } from '@/utils/calculos';
 import { listarProductos, registrarMovimiento, obtenerProducto, costoDeProducto } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 type TipoSalida = 'salida' | 'merma';
 
@@ -129,7 +130,12 @@ export default function MovimientoSalida() {
             <View style={{ flex: 1 }}>
               <Text style={[txt.etiqueta(), { marginBottom: Esp.sm }]}>
                 Cantidad ({seleccionado.unidadVenta})
-                {excede && <Text style={{ color: Paleta.rojo }}> ⚠</Text>}
+                {excede && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.xs }}>
+                    <SFIcon nombre="alert-circle-outline" tamaño={14} color={Paleta.rojo} peso="bold" />
+                    <Text style={{ color: Paleta.rojo }}>Stock insuficiente</Text>
+                  </View>
+                )}
               </Text>
               <TextInput
                 mode="outlined"

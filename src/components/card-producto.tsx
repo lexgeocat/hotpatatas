@@ -4,11 +4,12 @@ import { Text } from 'react-native-paper';
 
 import { BadgeMargen } from './badge-margen';
 import { Paleta } from '@/constants/tema';
-import { Esp, Radio, estilos, txt } from '@/constants/estilos';
+import { Esp, Radio, estilos, txt, Sombra } from '@/constants/estilos';
 import { formatearBs, formatearCosto, formatearNumero } from '@/utils/calculos';
 import type { ProductoEnriquecido } from '@/db/consultas';
+import { SFIcon } from './Icono';
 
-/** Tarjeta de producto para inventario y dashboard (plan §7). */
+/** Tarjeta de producto para inventario y dashboard — espina de color por categoría. */
 export function CardProducto({
   producto,
   compacto = false,
@@ -21,18 +22,20 @@ export function CardProducto({
     producto.stockActual,
     producto.stockActual % 1 === 0 ? 0 : 2,
   );
+  const esAlertaStock = producto.stockBajo;
 
   return (
     <Link href={{ pathname: '/producto/[id]', params: { id: producto.id } }}>
       <Pressable
         accessibilityRole="button"
         style={({ pressed }) => ({
-          backgroundColor: Paleta.superficie,
-          borderWidth: 1,
-          borderColor: producto.stockBajo ? Paleta.rojo : Paleta.borde,
+          backgroundColor: Paleta.superficieElevada,
+          borderLeftWidth: 3,
+          borderLeftColor: producto.categoriaColor,
           borderRadius: Radio.lg,
           padding: compacto ? Esp.md : Esp.lg,
           opacity: pressed ? 0.75 : 1,
+          ...Sombra.suave,
         })}
         android_ripple={{ color: Paleta.terracotaSuave, borderless: true }}>
         <View style={estilos.filaEntre}>
@@ -43,14 +46,14 @@ export function CardProducto({
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.sm, marginTop: compacto ? Esp.sm : Esp.md }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: producto.categoriaColor }} />
+          <SFIcon nombre="tag" tamaño={14} color={producto.categoriaColor} peso="semibold" />
           <Text style={txt.secundario()} numberOfLines={1}>
             {producto.categoriaNombre} · {producto.unidadVenta}
           </Text>
         </View>
 
         <View style={{ flexDirection: 'row', marginTop: compacto ? Esp.md : Esp.lg, gap: Esp.md }}>
-          <Dato etiqueta="Stock" valor={cantidad} color={stockColor} alerta={producto.stockBajo} />
+          <Dato etiqueta="Stock" valor={cantidad} color={stockColor} alerta={esAlertaStock} />
           <Dato etiqueta="Costo/u" valor={formatearCosto(producto.costoUnit)} />
           <Dato etiqueta="Venta/u" valor={producto.precioVenta != null ? formatearBs(producto.precioVenta) : '—'} />
         </View>
@@ -73,10 +76,12 @@ function Dato({
   return (
     <View style={{ flex: 1 }}>
       <Text style={txt.etiqueta()}>{etiqueta}</Text>
-      <Text style={[txt.valor(), { color, marginTop: 2 }]} numberOfLines={1}>
-        {valor}
-        {alerta ? ' ⚠' : ''}
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.xs }}>
+        <Text style={[txt.valor(), { color, marginTop: 2 }]} numberOfLines={1}>
+          {valor}
+        </Text>
+        {alerta && <SFIcon nombre="alert-circle-outline" tamaño={12} color={Paleta.rojo} peso="bold" />}
+      </View>
     </View>
   );
 }
@@ -84,7 +89,7 @@ function Dato({
 export function ColorCategoria({ color, nombre }: { color: string; nombre: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.sm }}>
-      <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />
+      <SFIcon nombre="circle.fill" tamaño={9} color={color} peso="bold" />
       <Text style={txt.secundario()}>{nombre}</Text>
     </View>
   );

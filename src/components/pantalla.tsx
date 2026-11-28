@@ -2,6 +2,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pressable, RefreshControl, ScrollView, StyleProp, View, ViewStyle } from 'react-native';
 import type { ReactNode } from 'react';
 import { Text } from 'react-native-paper';
+import { SFIcon } from './Icono';
 
 import { Paleta } from '@/constants/tema';
 import { Esp, Radio, estilos, txt } from '@/constants/estilos';
@@ -13,7 +14,7 @@ import { Esp, Radio, estilos, txt } from '@/constants/estilos';
  *   indicator (inferior) usando `useSafeAreaInsets`.
  * - La prop `disableAutomaticContentInsets` en NativeTabs evita que el
  *   sistema aplique insets dobles: acá los controlamos nosotros.
- * -集中的 padding horizontal y espaciado consistente vía tokens de diseño.
+ * - Padding horizontal y espaciado consistente vía tokens de diseño.
  */
 export function Pantalla({
   children,
@@ -113,16 +114,16 @@ export function BotonAtras({ onPress }: { onPress: () => void }) {
         justifyContent: 'center',
         backgroundColor: pressed ? Paleta.grisSuave : Paleta.terracotaSuave,
       })}>
-      <Text style={{ color: Paleta.terracotaOscuro, fontSize: 20, lineHeight: 22 }}>‹</Text>
+      <SFIcon nombre="chevron.left" tamaño={24} color={Paleta.terracotaOscuro} peso="bold" />
     </Pressable>
   );
 }
 
-/** Estado vacío liviano y consistente. */
+/** Estado vacío con ícono vectorial en círculo de superficie hundida. */
 export function EstadoVacio({
   titulo,
   detalle,
-  icono = '📦',
+  icono = 'cube-outline',
 }: {
   titulo: string;
   detalle?: string;
@@ -130,7 +131,17 @@ export function EstadoVacio({
 }) {
   return (
     <View style={estilos.Vacio}>
-      <Text style={{ fontSize: 32 }}>{icono}</Text>
+      <View style={{
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: Paleta.superficieHundida,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: Esp.md,
+      }}>
+        <SFIcon nombre={icono} tamaño={28} color={Paleta.tintaSecundaria} peso="medium" />
+      </View>
       <Text style={txt.seccion({ textAlign: 'center' })}>{titulo}</Text>
       {detalle ? <Text style={txt.secundario({ textAlign: 'center' })}>{detalle}</Text> : null}
     </View>

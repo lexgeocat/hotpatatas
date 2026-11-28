@@ -76,7 +76,7 @@ export default function Inventario() {
         {/* Lista */}
         {productos.length === 0 ? (
           <EstadoVacio
-            icono="🔍"
+            icono="magnifyingglass"
             titulo={busqueda || categoriaId ? 'Sin resultados' : 'Sin productos'}
             detalle={busqueda || categoriaId ? 'Probá con otra búsqueda' : 'Tocá + para agregar el primero'}
           />

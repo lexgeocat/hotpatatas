@@ -23,6 +23,7 @@ import {
   listarCategorias,
 } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { SFIcon } from '@/components/Icono';
 
 type Periodo = 'dia' | 'semana' | 'mes' | 'año' | 'rango';
 type Orden = 'ganancia' | 'unidades' | 'nombre';
@@ -244,14 +245,16 @@ export default function Reportes() {
               onPress={() => setVerComparativo(!verComparativo)}
               style={{ flex: 1 }}
               contentStyle={{ borderRadius: Radio.md }}>
-              📊 Comparativo
+              <SFIcon nombre="chart-bar" tamaño={16} color={Paleta.terracota} peso="bold" />
+              <Text style={{ marginLeft: Esp.xs }}>Comparativo</Text>
             </Button>
             <Button
               mode={verCategorias ? 'contained' : 'outlined'}
               onPress={() => setVerCategorias(!verCategorias)}
               style={{ flex: 1 }}
               contentStyle={{ borderRadius: Radio.md }}>
-              📁 Por categoría
+              <SFIcon nombre="folder" tamaño={16} color={Paleta.terracota} peso="bold" />
+              <Text style={{ marginLeft: Esp.xs }}>Por categoría</Text>
             </Button>
           </View>
 
@@ -386,7 +389,7 @@ export default function Reportes() {
                 </Text>
               </View>
             ))}
-            {productos.length === 0 && <EstadoVacio icono="📊" titulo="Sin datos en este periodo" />}
+            {productos.length === 0 && <EstadoVacio icono="chart-bar" titulo="Sin datos en este periodo" />}
           </Card>
 
           {/* Botones exportar */}
@@ -410,7 +413,7 @@ export default function Reportes() {
           </View>
         </>
       ) : (
-        <EstadoVacio icono="📅" titulo="Elegí un periodo" detalle="Ingresá un rango válido para ver el reporte" />
+        <EstadoVacio icono="calendar-blank-outline" titulo="Elegí un periodo" detalle="Ingresá un rango válido para ver el reporte" />
       )}
     </Pantalla>
   );
