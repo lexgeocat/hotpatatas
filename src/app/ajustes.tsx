@@ -1,5 +1,5 @@
 import { View, Alert, ScrollView } from 'react-native';
-import { Button, Card, Text, TextInput } from 'react-native-paper';
+import { Button, Card, Text, TextInput, Switch } from 'react-native-paper';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 import { useState } from 'react';
@@ -24,13 +24,24 @@ type Categoria = ReturnType<typeof listarCategorias>[0];
 
 export default function Ajustes() {
   const notificarCambio = useDatos((s) => s.notificarCambio);
-  const [nombre, setNombre] = useState(() => leerAjuste('nombreEstablecimiento', 'Mi Restaurante'));
+  const modoDueno = useDatos((s) => s.modoDueno);
+  const activarModoDueno = useDatos((s) => s.activarModoDueno);
+  const desactivarModoDueno = useDatos((s) => s.desactivarModoDueno);
+  
+  const [nombre, setNombre] = useState(() => leerAjuste('nombreEstablecimiento', 'Hot Patatas'));
   const [nuevaCategoria, setNuevaCategoria] = useState('');
   const [editando, setEditando] = useState<{ id: string; nombre: string } | null>(null);
   const [nuevaUnidad, setNuevaUnidad] = useState('');
-  useDatos((s) => s.version); // recalcular al cambiar datos
+  const [pin, setPin] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinActual, setPinActual] = useState('');
+  const [mostrarPin, setMostrarPin] = useState(false);
+  useDatos((s) => s.version);
   const categorias = listarCategorias();
   const unidades = listarUnidadesMedida();
+
+  const pinGuardado = leerAjuste('pinDueno', '');
+  const hayPin = pinGuardado.length > 0;
 
   const guardarNombre = () => {
     guardarAjuste('nombreEstablecimiento', nombre.trim());
@@ -84,6 +95,66 @@ export default function Ajustes() {
     }
   };
 
+  const guardarPin = () => {
+    if (!pin.trim() || !pinConfirm.trim()) return Alert.alert('Falta PIN', 'Completá ambos campos');
+    if (pin !== pinConfirm) return Alert.alert('No coinciden', 'Los PINs no son iguales');
+    if (pin.length < 4) return Alert.alert('Muy corto', 'El PIN debe tener al menos 4 dígitos');
+    guardarAjuste('pinDueno', pin);
+    notificarCambio();
+    setPin('');
+    setPinConfirm('');
+    setMostrarPin(false);
+    Alert.alert('Listo', 'PIN guardado correctamente');
+  };
+
+  const cambiarPin = () => {
+    if (!pinActual.trim()) return Alert.alert('Falta PIN actual', 'Ingresá el PIN actual');
+    if (pinActual !== pinGuardado) return Alert.alert('Incorrecto', 'El PIN actual no es válido');
+    setMostrarPin(true);
+    setPinActual('');
+  };
+
+  const quitarPin = () => {
+    Alert.alert('Quitar PIN', '¿Eliminar el PIN y desactivar modo dueño?', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Eliminar', style: 'destructive', onPress: () => {
+        guardarAjuste('pinDueno', '');
+        notificarCambio();
+        if (modoDueno) desactivarModoDueno();
+        Alert.alert('Listo', 'PIN eliminado');
+      }},
+    ]);
+  };
+
+  const handleActivarModoDueno = (value: string) => {
+    if (value === pinGuardado) {
+      activarModoDueno();
+    } else {
+      Alert.alert('Incorrecto', 'PIN inválido');
+    }
+  };
+
+  const toggleModoDueno = () => {
+    if (modoDueno) {
+      desactivarModoDueno();
+    } else {
+      if (!hayPin) {
+        Alert.alert('Sin PIN', 'Primero configurá un PIN en "Configurar PIN"');
+        return;
+      }
+      Alert.prompt(
+        'Modo dueño',
+        'Ingresá el PIN para activar el modo solo lectura',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Activar', onPress: handleActivarModoDueno },
+        ],
+        'secure-text',
+        pinActual
+      );
+    }
+  };
+
   return (
     <Pantalla titulo="Ajustes" subtitulo="Preferencias y datos de la app">
       {/* Nombre del establecimiento */}
@@ -104,6 +175,84 @@ export default function Ajustes() {
         <Button mode="contained-tonal" onPress={guardarNombre} style={{ marginTop: Esp.md }} contentStyle={{ borderRadius: Radio.md }}>
           Guardar
         </Button>
+      </Card>
+
+      {/* Modo Dueño / PIN */}
+      <Card style={[estilos.tarjeta, { marginBottom: Esp.lg }]}>
+        <Text style={txt.seccion()}>🔐 Modo dueño (solo lectura)</Text>
+        <Text style={[txt.secundario(), { marginTop: 2, marginBottom: Esp.md }]}>
+          Oculta botones de registrar entradas/salidas. Ideal para que el dueño audite sin cambios accidentales.
+        </Text>
+
+        <View style={{ marginBottom: Esp.md }}>
+          <View style={estilos.filaEntre}>
+            <Text style={txt.cuerpo()}>Modo dueño</Text>
+            <Switch
+              value={modoDueno}
+              onValueChange={toggleModoDueno}
+              color={Paleta.terracota}
+              disabled={!hayPin}
+            />
+          </View>
+          {!hayPin && (
+            <Text style={{ ...txt.caption(), color: Paleta.anbar, marginTop: Esp.xs }}>
+              Configurá un PIN para habilitar el modo dueño
+            </Text>
+          )}
+        </View>
+
+        {!mostrarPin ? (
+          <View style={{ gap: Esp.sm }}>
+            {hayPin ? (
+              <>
+                <Button mode="outlined" icon="key" onPress={cambiarPin} contentStyle={{ borderRadius: Radio.md }}>
+                  Cambiar PIN
+                </Button>
+                <Button mode="text" color={Paleta.rojo} onPress={quitarPin}>Quitar PIN</Button>
+              </>
+            ) : (
+              <Button mode="contained" icon="key" onPress={() => setMostrarPin(true)} contentStyle={{ borderRadius: Radio.md }}>
+                Configurar PIN
+              </Button>
+            )}
+          </View>
+        ) : (
+          <View style={{ gap: Esp.md, marginTop: Esp.md }}>
+            <Text style={txt.seccion()}>Nuevo PIN (mín. 4 dígitos)</Text>
+            <TextInput
+              mode="outlined"
+              label="PIN"
+              placeholder="****"
+              value={pin}
+              onChangeText={setPin}
+              keyboardType="numeric"
+              secureTextEntry
+              style={{ backgroundColor: Paleta.superficie }}
+              outlineColor={Paleta.borde}
+              activeOutlineColor={Paleta.terracota}
+            />
+            <TextInput
+              mode="outlined"
+              label="Confirmar PIN"
+              placeholder="****"
+              value={pinConfirm}
+              onChangeText={setPinConfirm}
+              keyboardType="numeric"
+              secureTextEntry
+              style={{ backgroundColor: Paleta.superficie }}
+              outlineColor={Paleta.borde}
+              activeOutlineColor={Paleta.terracota}
+            />
+            <View style={{ flexDirection: 'row', gap: Esp.sm }}>
+              <Button mode="contained" onPress={guardarPin} style={{ flex: 1 }} contentStyle={{ borderRadius: Radio.md }}>
+                Guardar
+              </Button>
+              <Button mode="outlined" onPress={() => { setMostrarPin(false); setPin(''); setPinConfirm(''); }} style={{ flex: 1 }} contentStyle={{ borderRadius: Radio.md }}>
+                Cancelar
+              </Button>
+            </View>
+          </View>
+        )}
       </Card>
 
       {/* Categorías */}
@@ -205,7 +354,7 @@ export default function Ajustes() {
       </Card>
 
       <Text style={[txt.caption(), { textAlign: 'center', marginBottom: Esp.xl }]}>
-        Inventario Restaurante v1.0 · Offline-first
+        Hot Patatas — Insumos v1.0 · Offline-first
       </Text>
     </Pantalla>
   );

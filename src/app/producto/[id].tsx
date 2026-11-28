@@ -21,6 +21,7 @@ import { useDatos } from '@/store/use-datos';
 export default function ProductoDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const notificarCambio = useDatos((s) => s.notificarCambio);
+  const modoDueno = useDatos((s) => s.modoDueno);
   useDatos((s) => s.version);
 
   const producto = id ? obtenerProducto(id) : null;
@@ -37,6 +38,7 @@ export default function ProductoDetalle() {
   }
 
   const toggleActivo = () => {
+    if (modoDueno) return Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes.');
     const nuevo = !producto.activo;
     Alert.alert(
       nuevo ? 'Activar producto' : 'Desactivar producto',
@@ -54,6 +56,7 @@ export default function ProductoDetalle() {
   };
 
   const borrar = () => {
+    if (modoDueno) return Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes.');
     Alert.alert(
       'Eliminar producto',
       `¿Borrar "${producto.nombre}" y su historial? No se puede deshacer.`,
@@ -121,73 +124,84 @@ export default function ProductoDetalle() {
         </View>
       )}
 
-      {/* Formulario de edición */}
-      <View style={{ marginTop: Esp.lg }}>
-        <Text style={[txt.seccion(), { marginBottom: Esp.md }]}>Editar datos</Text>
-        <FormProducto
-          inicial={{ id: producto.id }}
-          defaultValues={defaultValues}
-          categorias={categorias}
-          unidades={unidades}
-        />
-      </View>
-
-      {/* Historial */}
-      <View style={{ marginTop: Esp.xl }}>
-        <View style={estilos.filaEntre}>
-          <Text style={txt.seccion()}>Últimos movimientos</Text>
-          <Link href={`/movimientos?producto=${producto.id}`} asChild>
-            <Text style={{ color: Paleta.terracota, fontWeight: '600', fontSize: 13 }}>Ver todos</Text>
-          </Link>
+      {modoDueno ? (
+        <View style={{ marginTop: Esp.lg, padding: Esp.lg, alignItems: 'center', backgroundColor: Paleta.terracotaSuave, borderRadius: Radio.lg }}>
+          <Text style={{ ...txt.cuerpo(), color: Paleta.tintaSecundaria }}>🔒 Modo dueño activo</Text>
+          <Text style={{ ...txt.secundario(), marginTop: Esp.xs, textAlign: 'center' }}>
+            Desactivá el modo dueño en Ajustes para editar o eliminar.
+          </Text>
         </View>
-        <Card style={[estilos.tarjeta, { padding: 0, marginTop: Esp.md }]}>
-          {movimientos.length === 0 ? (
-            <View style={{ padding: Esp.lg, alignItems: 'center' }}>
-              <Text style={txt.secundario()}>Sin movimientos</Text>
-            </View>
-          ) : (
-            movimientos.map((m, i) => (
-              <View
-                key={m.id}
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  padding: Esp.md,
-                  borderTopWidth: i ? 1 : 0,
-                  borderTopColor: Paleta.borde,
-                }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.sm }}>
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde }} />
-                  <View>
-                    <Text style={txt.cuerpo()}>{m.tipo === 'salida' ? 'Salida' : 'Entrada'}</Text>
-                    <Text style={txt.caption()}>{fechaRelativa(m.fecha)}</Text>
-                  </View>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[txt.valor(), { color: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde }]}>
-                    {m.tipo === 'salida' ? '−' : '+'}{formatearNumero(m.cantidad)}
-                  </Text>
-                  {m.gananciaTotal != null && (
-                    <Text style={[txt.caption(), { color: m.gananciaTotal >= 0 ? Paleta.verde : Paleta.rojo }]}>
-                      {m.gananciaTotal >= 0 ? '+' : ''}{formatearBs(m.gananciaTotal)}
-                    </Text>
-                  )}
-                </View>
-              </View>
-            ))
-          )}
-        </Card>
-      </View>
+      ) : (
+        <>
+          {/* Formulario de edición */}
+          <View style={{ marginTop: Esp.lg }}>
+            <Text style={[txt.seccion(), { marginBottom: Esp.md }]}>Editar datos</Text>
+            <FormProducto
+              inicial={{ id: producto.id }}
+              defaultValues={defaultValues}
+              categorias={categorias}
+              unidades={unidades}
+            />
+          </View>
 
-      <Button
-        mode="outlined"
-        icon="delete"
-        color={Paleta.rojo}
-        onPress={borrar}
-        style={{ marginTop: Esp.xl, marginBottom: Esp.xl }}
-        contentStyle={{ borderRadius: Radio.md }}>
-        Eliminar producto
-      </Button>
+          {/* Historial */}
+          <View style={{ marginTop: Esp.xl }}>
+            <View style={estilos.filaEntre}>
+              <Text style={txt.seccion()}>Últimos movimientos</Text>
+              <Link href={`/movimientos?producto=${producto.id}`} asChild>
+                <Text style={{ color: Paleta.terracota, fontWeight: '600', fontSize: 13 }}>Ver todos</Text>
+              </Link>
+            </View>
+            <Card style={[estilos.tarjeta, { padding: 0, marginTop: Esp.md }]}>
+              {movimientos.length === 0 ? (
+                <View style={{ padding: Esp.lg, alignItems: 'center' }}>
+                  <Text style={txt.secundario()}>Sin movimientos</Text>
+                </View>
+              ) : (
+                movimientos.map((m, i) => (
+                  <View
+                    key={m.id}
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      padding: Esp.md,
+                      borderTopWidth: i ? 1 : 0,
+                      borderTopColor: Paleta.borde,
+                    }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.sm }}>
+                      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde }} />
+                      <View>
+                        <Text style={txt.cuerpo()}>{m.tipo === 'salida' ? 'Salida' : 'Entrada'}</Text>
+                        <Text style={txt.caption()}>{fechaRelativa(m.fecha)}</Text>
+                      </View>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={[txt.valor(), { color: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde }]}>
+                        {m.tipo === 'salida' ? '−' : '+'}{formatearNumero(m.cantidad)}
+                      </Text>
+                      {m.gananciaTotal != null && (
+                        <Text style={[txt.caption(), { color: m.gananciaTotal >= 0 ? Paleta.verde : Paleta.rojo }]}>
+                          {m.gananciaTotal >= 0 ? '+' : ''}{formatearBs(m.gananciaTotal)}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                ))
+              )}
+            </Card>
+          </View>
+
+          <Button
+            mode="outlined"
+            icon="delete"
+            color={Paleta.rojo}
+            onPress={borrar}
+            style={{ marginTop: Esp.xl, marginBottom: Esp.xl }}
+            contentStyle={{ borderRadius: Radio.md }}>
+            Eliminar producto
+          </Button>
+        </>
+      )}
     </Pantalla>
   );
 }

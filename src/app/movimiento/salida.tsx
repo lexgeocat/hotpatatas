@@ -1,7 +1,7 @@
 import { View, Alert, Pressable } from 'react-native';
 import { Button, Card, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { BotonAtras, Pantalla } from '@/components/pantalla';
 import { Paleta } from '@/constants/tema';
@@ -15,6 +15,7 @@ type TipoSalida = 'salida' | 'merma';
 export default function MovimientoSalida() {
   const { producto } = useLocalSearchParams<{ producto?: string }>();
   const notificarCambio = useDatos((s) => s.notificarCambio);
+  const modoDueno = useDatos((s) => s.modoDueno);
   useDatos((s) => s.version);
   const productos = listarProductos().filter((p) => p.activo);
   const [productoId, setProductoId] = useState<string | null>(producto ?? null);
@@ -22,6 +23,12 @@ export default function MovimientoSalida() {
   const [nota, setNota] = useState('');
   const [fecha] = useState(() => new Date());
   const [tipo, setTipo] = useState<TipoSalida>('salida');
+
+  useEffect(() => {
+    if (modoDueno) {
+      Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes para registrar movimientos.', [{ text: 'OK', onPress: () => router.back() }]);
+    }
+  }, [modoDueno]);
 
   const seleccionado = productoId ? obtenerProducto(productoId) : null;
   const costoUnit = seleccionado ? costoDeProducto(seleccionado) : 0;
@@ -33,6 +40,7 @@ export default function MovimientoSalida() {
   const excede = !!seleccionado && cant > 0 && salidaSuperaStock(seleccionado.stockActual, cant);
 
   const guardar = () => {
+    if (modoDueno) return Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes.');
     if (!productoId) return Alert.alert('Falta producto', 'Elegí un producto');
     if (!(cant > 0)) return Alert.alert('Cantidad inválida', 'Debe ser mayor que 0');
     if (excede) return Alert.alert('Stock insuficiente', `Solo hay ${formatearNumero(seleccionado!.stockActual)} ${seleccionado!.unidadVenta}.`);
@@ -42,6 +50,24 @@ export default function MovimientoSalida() {
       router.back();
     } else Alert.alert('Error', r.error);
   };
+
+  if (modoDueno) {
+    return (
+      <Pantalla
+        titulo="Nueva salida"
+        subtitulo="Solo lectura (modo dueño)"
+        accion={<BotonAtras onPress={() => router.back()} />}>
+        <View style={estilos.centro}>
+          <Text style={{ ...txt.cuerpo(), color: Paleta.tintaSecundaria, marginTop: Esp.xl }}>
+            🔒 Modo dueño activo
+          </Text>
+          <Text style={{ ...txt.secundario(), marginTop: Esp.md, textAlign: 'center' }}>
+            Desactivá el modo dueño en Ajustes para registrar salidas o mermas.
+          </Text>
+        </View>
+      </Pantalla>
+    );
+  }
 
   return (
     <Pantalla

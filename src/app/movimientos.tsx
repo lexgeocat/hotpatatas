@@ -16,6 +16,7 @@ type TipoFiltro = 'todos' | 'entrada' | 'salida' | 'merma';
 
 export default function Movimientos() {
   const insets = useSafeAreaInsets();
+  const modoDueno = useDatos((s) => s.modoDueno);
   useDatos((s) => s.version);
   const [tipo, setTipo] = useState<TipoFiltro>('todos');
   const [productoId, setProductoId] = useState<string | null>(null);
@@ -35,15 +36,43 @@ export default function Movimientos() {
         ganancia += m.gananciaTotal ?? 0;
       } else if (m.tipo === 'merma') {
         mermas += m.cantidad;
-        // mermas NO generan ganancia
       }
     }
     return { entradas, salidas, mermas, ganancia };
   }, [movimientos]);
 
+  const fabs = !modoDueno ? (
+    <View
+      style={{
+        position: 'absolute',
+        left: Esp.lg,
+        right: Esp.lg,
+        bottom: insets.bottom + Esp.lg,
+        flexDirection: 'row',
+        gap: Esp.md,
+      }}>
+      <FAB
+        icon="arrow-down"
+        label="Entrada"
+        onPress={() => router.push('/movimiento/entrada')}
+        style={{ flex: 1, backgroundColor: Paleta.verde }}
+        color="#fff"
+        uppercase={false}
+      />
+      <FAB
+        icon="arrow-up"
+        label="Salida"
+        onPress={() => router.push('/movimiento/salida')}
+        style={{ flex: 1, backgroundColor: Paleta.terracota }}
+        color="#fff"
+        uppercase={false}
+      />
+    </View>
+  ) : null;
+
   return (
     <View style={[estilos.raiz, { flex: 1 }]}>
-      <Pantalla titulo="Movimientos" subtitulo="Historial de entradas, salidas y mermas">
+      <Pantalla titulo="Movimientos" subtitulo={modoDueno ? 'Solo lectura (modo dueño)' : 'Historial de entradas, salidas y mermas'}>
         {/* Filtro tipo */}
         <SegmentedButtons
           value={tipo}
@@ -154,33 +183,7 @@ export default function Movimientos() {
         )}
       </Pantalla>
 
-      {/* FABs */}
-      <View
-        style={{
-          position: 'absolute',
-          left: Esp.lg,
-          right: Esp.lg,
-          bottom: insets.bottom + Esp.lg,
-          flexDirection: 'row',
-          gap: Esp.md,
-        }}>
-        <FAB
-          icon="arrow-down"
-          label="Entrada"
-          onPress={() => router.push('/movimiento/entrada')}
-          style={{ flex: 1, backgroundColor: Paleta.verde }}
-          color="#fff"
-          uppercase={false}
-        />
-        <FAB
-          icon="arrow-up"
-          label="Salida"
-          onPress={() => router.push('/movimiento/salida')}
-          style={{ flex: 1, backgroundColor: Paleta.terracota }}
-          color="#fff"
-          uppercase={false}
-        />
-      </View>
+      {fabs}
     </View>
   );
 }

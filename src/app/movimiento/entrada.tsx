@@ -1,7 +1,7 @@
 import { View, Alert, Pressable } from 'react-native';
 import { Button, Card, Text, TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { BotonAtras, Pantalla } from '@/components/pantalla';
 import { Paleta } from '@/constants/tema';
@@ -13,6 +13,7 @@ import { useDatos } from '@/store/use-datos';
 export default function MovimientoEntrada() {
   const { producto } = useLocalSearchParams<{ producto?: string }>();
   const notificarCambio = useDatos((s) => s.notificarCambio);
+  const modoDueno = useDatos((s) => s.modoDueno);
   useDatos((s) => s.version);
   const productos = listarProductos().filter((p) => p.activo);
   const [productoId, setProductoId] = useState<string | null>(producto ?? null);
@@ -20,12 +21,19 @@ export default function MovimientoEntrada() {
   const [nota, setNota] = useState('');
   const [fecha] = useState(() => new Date());
 
+  useEffect(() => {
+    if (modoDueno) {
+      Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes para registrar movimientos.', [{ text: 'OK', onPress: () => router.back() }]);
+    }
+  }, [modoDueno]);
+
   const seleccionado = productoId ? obtenerProducto(productoId) : null;
   const costoUnit = seleccionado ? costoDeProducto(seleccionado) : 0;
   const cant = parsearDecimal(cantidad);
   const costoTotal = cant > 0 ? cant * costoUnit : 0;
 
   const guardar = () => {
+    if (modoDueno) return Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes.');
     if (!productoId) return Alert.alert('Falta producto', 'Elegí un producto');
     if (!(cant > 0)) return Alert.alert('Cantidad inválida', 'Debe ser mayor que 0');
     const r = registrarMovimiento({ productoId, tipo: 'entrada', cantidad: cant, fecha, nota: nota.trim() || null });
@@ -34,6 +42,24 @@ export default function MovimientoEntrada() {
       router.back();
     } else Alert.alert('Error', r.error);
   };
+
+  if (modoDueno) {
+    return (
+      <Pantalla
+        titulo="Nueva entrada"
+        subtitulo="Solo lectura (modo dueño)"
+        accion={<BotonAtras onPress={() => router.back()} />}>
+        <View style={estilos.centro}>
+          <Text style={{ ...txt.cuerpo(), color: Paleta.tintaSecundaria, marginTop: Esp.xl }}>
+            🔒 Modo dueño activo
+          </Text>
+          <Text style={{ ...txt.secundario(), marginTop: Esp.md, textAlign: 'center' }}>
+            Desactivá el modo dueño en Ajustes para registrar entradas.
+          </Text>
+        </View>
+      </Pantalla>
+    );
+  }
 
   return (
     <Pantalla
