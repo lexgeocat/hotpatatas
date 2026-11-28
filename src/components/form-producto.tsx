@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
-import { ScrollView, View } from 'react-native';
-import { Button, SegmentedButtons, Snackbar, Text, TextInput } from 'react-native-paper';
+import { Pressable, ScrollView, View } from 'react-native';
+import { SegmentedButtons, Snackbar, Text, TextInput } from 'react-native-paper';
 import { Controller, useForm } from 'react-hook-form';
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
+import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 
 import { BadgeMargen } from './badge-margen';
 import { ChipPulso } from './chip-pulso';
@@ -24,6 +25,7 @@ import {
   unidadesDeVenta,
   type DatosCosto,
 } from '@/utils/calculos';
+import { useBotonAccionPrincipal, haptoExito, haptoError } from '@/hooks/useMicrointeracciones';
 
 export interface ValoresFormProducto {
   nombre: string;
@@ -166,6 +168,9 @@ export function FormProducto({
   const notificarCambio = useDatos((s) => s.notificarCambio);
   const esEdicion = inicial != null;
 
+  // Microinteracciones para botón guardar
+  const { onPressIn, onPressOut, onSuccess, onError, estiloAnimado } = useBotonAccionPrincipal();
+
   const { control, watch, handleSubmit, setValue, formState } = useForm<FormProductoValues>({
     defaultValues: {
       nombre: '',
@@ -245,9 +250,11 @@ export function FormProducto({
 
     if (resultado.ok) {
       notificarCambio();
+      onSuccess(); // pop + haptic success
       setAvisos('Producto guardado correctamente');
       setTimeout(() => router.back(), 500);
     } else {
+      onError(); // haptic error
       setAvisos(resultado.error ?? 'No se pudo guardar');
     }
   });
@@ -441,11 +448,26 @@ export function FormProducto({
           rules={{ multiline: true, numberOfLines: 2 }}
         />
 
-        <Button mode="contained" onPress={() => guardar()} style={{ marginTop: Esp.lg, height: 52 }} contentStyle={{ borderRadius: Radio.md }}>
-          <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>
-            {esEdicion ? 'Guardar cambios' : 'Guardar producto'}
-          </Text>
-        </Button>
+        <Animated.View style={estiloAnimado}>
+          <Pressable
+            onPress={(e: any) => { e.preventDefault(); guardar(e); }}
+            onPressIn={onPressIn}
+            onPressOut={onPressOut}
+            style={({ pressed }) => ({
+              backgroundColor: pressed ? Paleta.terracotaOscuro : Paleta.terracota,
+              borderRadius: Radio.md,
+              paddingVertical: 14,
+              paddingHorizontal: 24,
+              alignItems: 'center',
+              justifyContent: 'center',
+              minHeight: 52,
+            })}
+            android_ripple={{ color: Paleta.terracotaSuave, borderless: true }}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>
+              {esEdicion ? 'Guardar cambios' : 'Guardar producto'}
+            </Text>
+          </Pressable>
+        </Animated.View>
       <Snackbar visible={avisos != null} onDismiss={() => setAvisos(null)} duration={3000}>
         {avisos}
       </Snackbar>

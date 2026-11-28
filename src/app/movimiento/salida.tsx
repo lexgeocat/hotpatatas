@@ -2,6 +2,7 @@ import { View, Alert, Pressable } from 'react-native';
 import { Button, Card, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
+import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 
 import { BotonAtras, Pantalla } from '@/components/pantalla';
 import { Paleta } from '@/constants/tema';
@@ -10,6 +11,7 @@ import { formatearBs, formatearCosto, formatearNumero, parsearDecimal, salidaSup
 import { listarProductos, registrarMovimiento, obtenerProducto, costoDeProducto } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
 import { SFIcon } from '@/components/Icono';
+import { useBotonAccionPrincipal, haptoExito, haptoError, haptoAdvertencia } from '@/hooks/useMicrointeracciones';
 
 type TipoSalida = 'salida' | 'merma';
 
@@ -24,6 +26,9 @@ export default function MovimientoSalida() {
   const [nota, setNota] = useState('');
   const [fecha] = useState(() => new Date());
   const [tipo, setTipo] = useState<TipoSalida>('salida');
+
+  // Microinteracciones para botón principal
+  const { onPressIn, onPressOut, onSuccess, onError, onWarning, estiloAnimado } = useBotonAccionPrincipal();
 
   useEffect(() => {
     if (modoDueno) {
@@ -44,12 +49,19 @@ export default function MovimientoSalida() {
     if (modoDueno) return Alert.alert('Modo dueño', 'Solo lectura. Desactivá el modo dueño en Ajustes.');
     if (!productoId) return Alert.alert('Falta producto', 'Elegí un producto');
     if (!(cant > 0)) return Alert.alert('Cantidad inválida', 'Debe ser mayor que 0');
-    if (excede) return Alert.alert('Stock insuficiente', `Solo hay ${formatearNumero(seleccionado!.stockActual)} ${seleccionado!.unidadVenta}.`);
+    if (excede) {
+      haptoAdvertencia(); // háptica de advertencia para stock insuficiente
+      return Alert.alert('Stock insuficiente', `Solo hay ${formatearNumero(seleccionado!.stockActual)} ${seleccionado!.unidadVenta}.`);
+    }
     const r = registrarMovimiento({ productoId, tipo, cantidad: cant, fecha, nota: nota.trim() || null });
     if (r.ok) {
       notificarCambio();
-      router.back();
-    } else Alert.alert('Error', r.error);
+      onSuccess(); // pop animation + haptic success
+      setTimeout(() => router.back(), 300);
+    } else {
+      onError(); // haptic error
+      Alert.alert('Error', r.error);
+    }
   };
 
   if (modoDueno) {
@@ -200,14 +212,18 @@ export default function MovimientoSalida() {
             activeOutlineColor={Paleta.terracota}
           />
 
-          <Button
-            mode="contained"
-            icon="check"
-            onPress={guardar}
-            disabled={!(cant > 0) || excede}
-            contentStyle={{ borderRadius: Radio.md, height: 52 }}>
-            {tipo === 'salida' ? 'Registrar salida' : 'Registrar merma'}
-          </Button>
+          <Animated.View style={estiloAnimado}>
+            <Button
+              mode="contained"
+              icon="check"
+              onPress={guardar}
+              onPressIn={onPressIn}
+              onPressOut={onPressOut}
+              disabled={!(cant > 0) || excede}
+              contentStyle={{ borderRadius: Radio.md, height: 52 }}>
+              {tipo === 'salida' ? 'Registrar salida' : 'Registrar merma'}
+            </Button>
+          </Animated.View>
         </>
       )}
     </Pantalla>

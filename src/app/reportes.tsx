@@ -1,4 +1,4 @@
-import { View, Alert, Platform } from 'react-native';
+import { View, Alert, Platform, Animated } from 'react-native';
 import { Button, Card, Chip, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 import { useMemo, useState } from 'react';
 import * as Print from 'expo-print';
@@ -12,6 +12,7 @@ import { BarrasSimples, type DatoBarra } from '@/components/barras-simples';
 import { Paleta } from '@/constants/tema';
 import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { formatearBs, formatearNumero, formatearPct } from '@/utils/calculos';
+import { usePressScale } from '@/hooks/useMicrointeracciones';
 import { rangoPeriodo, rangoPersonalizado, type TipoPeriodoRapido } from '@/utils/fechas';
 import {
   reportePeriodo,
@@ -37,6 +38,10 @@ export default function Reportes() {
   const [categoriaId, setCategoriaId] = useState<string | null>(null);
   const [verComparativo, setVerComparativo] = useState(false);
   const [verCategorias, setVerCategorias] = useState(false);
+
+  // Press scale para botones de exportar usando hook
+  const { onPressIn: onPDFPressIn, onPressOut: onPDFPressOut, estiloAnimado: btnPDFStyle } = usePressScale(0.96);
+  const { onPressIn: onExcelPressIn, onPressOut: onExcelPressOut, estiloAnimado: btnExcelStyle } = usePressScale(0.96);
 
   const rangoCalculado = useMemo(() => {
     switch (periodo) {
@@ -394,22 +399,30 @@ export default function Reportes() {
 
           {/* Botones exportar */}
           <View style={{ flexDirection: 'row', gap: Esp.md, marginTop: Esp.lg }}>
-            <Button
-              mode="outlined"
-              icon="file-pdf-box"
-              onPress={exportarPDF}
-              style={{ flex: 1 }}
-              contentStyle={{ borderRadius: Radio.md, height: 48 }}>
-              Exportar PDF
-            </Button>
-            <Button
-              mode="contained"
-              icon="file-excel"
-              onPress={exportarExcel}
-              style={{ flex: 1 }}
-              contentStyle={{ borderRadius: Radio.md, height: 48 }}>
-              Exportar Excel
-            </Button>
+            <Animated.View style={btnPDFStyle as any}>
+              <Button
+                mode="outlined"
+                icon="file-pdf-box"
+                onPress={exportarPDF}
+                onPressIn={onPDFPressIn}
+                onPressOut={onPDFPressOut}
+                style={{ flex: 1 }}
+                contentStyle={{ borderRadius: Radio.md, height: 48 }}>
+                Exportar PDF
+              </Button>
+            </Animated.View>
+            <Animated.View style={btnExcelStyle as any}>
+              <Button
+                mode="contained"
+                icon="file-excel"
+                onPress={exportarExcel}
+                onPressIn={onExcelPressIn}
+                onPressOut={onExcelPressOut}
+                style={{ flex: 1 }}
+                contentStyle={{ borderRadius: Radio.md, height: 48 }}>
+                Exportar Excel
+              </Button>
+            </Animated.View>
           </View>
         </>
       ) : (

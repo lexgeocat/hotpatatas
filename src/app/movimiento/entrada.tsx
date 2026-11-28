@@ -2,6 +2,7 @@ import { View, Alert, Pressable } from 'react-native';
 import { Button, Card, Text, TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
+import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
 
 import { BotonAtras, Pantalla } from '@/components/pantalla';
 import { Paleta } from '@/constants/tema';
@@ -9,6 +10,7 @@ import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { formatearBs, formatearCosto, parsearDecimal } from '@/utils/calculos';
 import { listarProductos, registrarMovimiento, obtenerProducto, costoDeProducto } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { useBotonAccionPrincipal, haptoExito, haptoError } from '@/hooks/useMicrointeracciones';
 
 export default function MovimientoEntrada() {
   const { producto } = useLocalSearchParams<{ producto?: string }>();
@@ -20,6 +22,9 @@ export default function MovimientoEntrada() {
   const [cantidad, setCantidad] = useState('');
   const [nota, setNota] = useState('');
   const [fecha] = useState(() => new Date());
+
+  // Microinteracciones para botón principal
+  const { onPressIn, onPressOut, onSuccess, onError, estiloAnimado } = useBotonAccionPrincipal();
 
   useEffect(() => {
     if (modoDueno) {
@@ -39,8 +44,12 @@ export default function MovimientoEntrada() {
     const r = registrarMovimiento({ productoId, tipo: 'entrada', cantidad: cant, fecha, nota: nota.trim() || null });
     if (r.ok) {
       notificarCambio();
-      router.back();
-    } else Alert.alert('Error', r.error);
+      onSuccess(); // pop animation + haptic success
+      setTimeout(() => router.back(), 300); // esperar a que termine la animación
+    } else {
+      onError(); // haptic error
+      Alert.alert('Error', r.error);
+    }
   };
 
   if (modoDueno) {
@@ -145,14 +154,18 @@ export default function MovimientoEntrada() {
             activeOutlineColor={Paleta.terracota}
           />
 
-          <Button
-            mode="contained"
-            icon="check"
-            onPress={guardar}
-            disabled={!(cant > 0)}
-            contentStyle={{ borderRadius: Radio.md, height: 52 }}>
-            Registrar entrada
-          </Button>
+          <Animated.View style={estiloAnimado}>
+            <Button
+              mode="contained"
+              icon="check"
+              onPress={guardar}
+              onPressIn={onPressIn}
+              onPressOut={onPressOut}
+              disabled={!(cant > 0)}
+              contentStyle={{ borderRadius: Radio.md, height: 52 }}>
+              Registrar entrada
+            </Button>
+          </Animated.View>
         </>
       )}
     </Pantalla>

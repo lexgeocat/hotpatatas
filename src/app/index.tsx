@@ -1,7 +1,7 @@
 import { View, StyleSheet } from 'react-native';
 import { Card, Text } from 'react-native-paper';
 import { Link } from 'expo-router';
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 import { Pantalla } from '@/components/pantalla';
 import { StatKpi } from '@/components/stat-kpi';
@@ -23,6 +23,15 @@ export default function Dashboard() {
   const presupuesto = presupuestoVigente();
   const valorPollo = parseFloat(leerAjuste('valorPollo', '28'));
   const [refrescando, setRefrescando] = useState(false);
+
+  // Para animación de KPIs: guardar valores previos
+  const gananciaHoyRef = useRef(kpis.gananciaHoy);
+  const ventasHoyRef = useRef(kpis.ventasHoy);
+
+  useEffect(() => {
+    gananciaHoyRef.current = kpis.gananciaHoy;
+    ventasHoyRef.current = kpis.ventasHoy;
+  }, [kpis.gananciaHoy, kpis.ventasHoy]);
 
   const recargar = () => {
     setRefrescando(true);
@@ -46,15 +55,19 @@ export default function Dashboard() {
         <View style={styles.kpisRow}>
           <StatKpi
             hero
+            animar
             etiqueta="Margen de insumos — hoy"
             valor={formatearBs(kpis.gananciaHoy)}
+            valorNumerico={kpis.gananciaHoy}
             color={kpis.gananciaHoy >= 0 ? Paleta.verde : Paleta.rojo}
             detalle={kpis.gananciaAyer >= 0 ? `+${formatearBs(kpis.gananciaAyer)} ayer` : formatearBs(kpis.gananciaAyer)}
           />
           <StatKpi
             hero
+            animar
             etiqueta="Valor interno hoy"
             valor={formatearBs(kpis.ventasHoy)}
+            valorNumerico={kpis.ventasHoy}
             detalle={`${formatearNumero(kpis.unidadesHoy)} u`}
           />
         </View>
