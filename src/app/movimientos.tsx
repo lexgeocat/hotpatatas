@@ -1,0 +1,184 @@
+import { ScrollView, View } from 'react-native';
+import { Chip, FAB, SegmentedButtons, Text } from 'react-native-paper';
+import { router } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMemo, useState } from 'react';
+
+import { Pantalla, EstadoVacio } from '@/components/pantalla';
+import { Paleta } from '@/constants/tema';
+import { Esp, estilos, txt } from '@/constants/estilos';
+import { formatearBs, formatearNumero } from '@/utils/calculos';
+import { fechaRelativa } from '@/utils/fechas';
+import { listarMovimientos, listarProductos } from '@/db/consultas';
+import { useDatos } from '@/store/use-datos';
+
+type TipoFiltro = 'todos' | 'entrada' | 'salida';
+
+export default function Movimientos() {
+  const insets = useSafeAreaInsets();
+  useDatos((s) => s.version);
+  const [tipo, setTipo] = useState<TipoFiltro>('todos');
+  const [productoId, setProductoId] = useState<string | null>(null);
+
+  const productos = listarProductos({ incluirInactivos: true });
+  const movimientos = listarMovimientos({
+    tipo: tipo === 'todos' ? null : tipo,
+    productoId: productoId ?? undefined,
+  });
+
+  const totales = useMemo(() => {
+    let entradas = 0, salidas = 0, ganancia = 0;
+    for (const m of movimientos) {
+      if (m.tipo === 'entrada') entradas += m.cantidad;
+      else {
+        salidas += m.cantidad;
+        ganancia += m.gananciaTotal ?? 0;
+      }
+    }
+    return { entradas, salidas, ganancia };
+  }, [movimientos]);
+
+  return (
+    <View style={[estilos.raiz, { flex: 1 }]}>
+      <Pantalla titulo="Movimientos" subtitulo="Historial de entradas y salidas">
+        {/* Filtro tipo */}
+        <SegmentedButtons
+          value={tipo}
+          onValueChange={(v) => setTipo(v as TipoFiltro)}
+          buttons={[
+            { value: 'todos', label: 'Todos' },
+            { value: 'entrada', label: 'Entradas' },
+            { value: 'salida', label: 'Salidas' },
+          ]}
+          style={{ marginBottom: Esp.md }}
+        />
+
+        {/* Filtro producto */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: Esp.md }}>
+          <Chip
+            selected={productoId === null}
+            onPress={() => setProductoId(null)}
+            style={{ marginRight: Esp.sm, backgroundColor: productoId === null ? Paleta.terracota : Paleta.grisSuave }}
+            textStyle={{ color: productoId === null ? '#fff' : Paleta.tinta, fontSize: 13 }}>
+            Todos
+          </Chip>
+          {productos.slice(0, 10).map((p) => (
+            <Chip
+              key={p.id}
+              selected={productoId === p.id}
+              onPress={() => setProductoId(p.id)}
+              style={{ marginRight: Esp.sm, backgroundColor: productoId === p.id ? Paleta.terracota : Paleta.grisSuave }}
+              textStyle={{ color: productoId === p.id ? '#fff' : Paleta.tinta, fontSize: 13 }}>
+              {p.nombre.length > 18 ? `${p.nombre.slice(0, 18)}…` : p.nombre}
+            </Chip>
+          ))}
+        </ScrollView>
+
+        {/* Resumen compacto */}
+        <View style={{ flexDirection: 'row', gap: Esp.sm, marginBottom: Esp.lg }}>
+          <Resumen etiqueta="Entradas" valor={`${formatearNumero(totales.entradas)} u`} color={Paleta.verde} fondo={Paleta.verdeSuave} />
+          <Resumen etiqueta="Salidas" valor={`${formatearNumero(totales.salidas)} u`} color={Paleta.rojo} fondo={Paleta.rojoSuave} />
+          <Resumen etiqueta="Ganancia" valor={formatearBs(totales.ganancia)} color={Paleta.terracotaOscuro} fondo={Paleta.terracotaSuave} />
+        </View>
+
+        {/* Lista */}
+        {movimientos.length === 0 ? (
+          <EstadoVacio
+            icono="📋"
+            titulo="Sin movimientos"
+            detalle={tipo !== 'todos' || productoId ? 'Probá con otros filtros' : 'Registrá la primera entrada o salida'}
+          />
+        ) : (
+          <View style={{ gap: Esp.sm }}>
+            {movimientos.map((m) => (
+              <View
+                key={m.id}
+                style={[
+                  estilos.tarjeta,
+                  { padding: Esp.md, borderLeftWidth: 3, borderLeftColor: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde },
+                ]}>
+                <View style={estilos.filaEntre}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[txt.cuerpo(), { fontWeight: '600' }]} numberOfLines={1}>
+                      {m.productoNombre}
+                    </Text>
+                    <Text style={txt.secundario()}>{fechaRelativa(m.fecha)}</Text>
+                  </View>
+                  <Text
+                    style={[
+                      txt.valor(),
+                      { color: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde, marginLeft: Esp.sm },
+                    ]}>
+                    {m.tipo === 'salida' ? '−' : '+'}
+                    {formatearNumero(m.cantidad)} {m.unidadVenta}
+                  </Text>
+                </View>
+
+                {m.gananciaTotal != null && (
+                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: Esp.sm, gap: Esp.md }}>
+                    <Text style={txt.caption()}>Costo {formatearBs(m.costoTotal)}</Text>
+                    <Text style={txt.caption()}>Venta {formatearBs(m.valorTotal)}</Text>
+                    <Text
+                      style={[
+                        txt.caption(),
+                        { color: m.gananciaTotal >= 0 ? Paleta.verde : Paleta.rojo, fontWeight: '700' },
+                      ]}>
+                      {m.gananciaTotal >= 0 ? '+' : ''}{formatearBs(m.gananciaTotal)}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            ))}
+          </View>
+        )}
+      </Pantalla>
+
+      {/* FABs */}
+      <View
+        style={{
+          position: 'absolute',
+          left: Esp.lg,
+          right: Esp.lg,
+          bottom: insets.bottom + Esp.lg,
+          flexDirection: 'row',
+          gap: Esp.md,
+        }}>
+        <FAB
+          icon="arrow-down"
+          label="Entrada"
+          onPress={() => router.push('/movimiento/entrada')}
+          style={{ flex: 1, backgroundColor: Paleta.verde }}
+          color="#fff"
+          uppercase={false}
+        />
+        <FAB
+          icon="arrow-up"
+          label="Salida"
+          onPress={() => router.push('/movimiento/salida')}
+          style={{ flex: 1, backgroundColor: Paleta.terracota }}
+          color="#fff"
+          uppercase={false}
+        />
+      </View>
+    </View>
+  );
+}
+
+function Resumen({
+  etiqueta,
+  valor,
+  color,
+  fondo,
+}: {
+  etiqueta: string;
+  valor: string;
+  color: string;
+  fondo: string;
+}) {
+  return (
+    <View style={[estilos.tarjetaPlana, { flex: 1, padding: Esp.md, backgroundColor: fondo, minWidth: 0 }]}>
+      <Text style={[txt.etiqueta(), { color }]} numberOfLines={1}>{etiqueta}</Text>
+      <Text style={[txt.valor(), { color, fontSize: 14, marginTop: 2 }]} numberOfLines={1}>{valor}</Text>
+    </View>
+  );
+}

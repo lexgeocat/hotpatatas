@@ -1,98 +1,105 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View } from 'react-native';
+import { Card, Text } from 'react-native-paper';
+import { Link } from 'expo-router';
+import { useState } from 'react';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { Pantalla } from '@/components/pantalla';
+import { StatKpi } from '@/components/stat-kpi';
+import { BarrasSimples, type DatoBarra } from '@/components/barras-simples';
+import { CardProducto } from '@/components/card-producto';
+import { Paleta } from '@/constants/tema';
+import { Esp, Radio, estilos, txt } from '@/constants/estilos';
+import { formatearBs, formatearNumero } from '@/utils/calculos';
+import { datosInicio } from '@/db/consultas';
+import { useDatos } from '@/store/use-datos';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
+export default function Dashboard() {
+  const notificarCambio = useDatos((s) => s.notificarCambio);
+  useDatos((s) => s.version);
+  const kpis = datosInicio();
+  const [refrescando, setRefrescando] = useState(false);
+
+  const recargar = () => {
+    setRefrescando(true);
+    notificarCambio();
+    setTimeout(() => setRefrescando(false), 300);
+  };
+
+  const barras: DatoBarra[] = kpis.ultimos7.map((d) => ({ etiqueta: d.etiqueta, valor: d.ganancia }));
+  const total7 = kpis.ultimos7.reduce((a, b) => a + b.ganancia, 0);
+  const hayStockBajo = kpis.stockBajo.length > 0;
+
   return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
+    <Pantalla
+      titulo="Hola 👋"
+      subtitulo="Inventario"
+      refrescando={refrescando}
+      onRefrescar={recargar}>
+      {/* KPIs — 2x2 compacto */}
+      <View style={{ marginBottom: Esp.xl }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Esp.md, justifyContent: 'space-between' }}>
+          <StatKpi
+            etiqueta="Ganancia hoy"
+            valor={formatearBs(kpis.gananciaHoy)}
+            color={kpis.gananciaHoy >= 0 ? Paleta.verde : Paleta.rojo}
+            detalle={kpis.gananciaAyer >= 0 ? `+${formatearBs(kpis.gananciaAyer)} ayer` : formatearBs(kpis.gananciaAyer)}
+          />
+          <StatKpi
+            etiqueta="Ventas hoy"
+            valor={formatearBs(kpis.ventasHoy)}
+            detalle={`${formatearNumero(kpis.unidadesHoy)} u`}
+          />
+        </View>
+      </View>
+
+      {/* Gráfico última semana */}
+      <Card style={estilos.tarjeta}>
+        <View style={estilos.filaEntre}>
+          <View>
+            <Text style={txt.seccion()}>Ganancia · 7 días</Text>
+            <Text style={txt.secundario()}>Total {formatearBs(total7)}</Text>
+          </View>
+          <Link href="/reportes" asChild>
+            <Text style={{ color: Paleta.terracota, fontWeight: '600', fontSize: 11 }}>Ver más</Text>
+          </Link>
+        </View>
+        <BarrasSimples datos={barras} altura={96} />
+      </Card>
+
+      {/* Stock por debajo del mínimo */}
+      <View style={{ marginTop: Esp.xl, marginBottom: Esp.md }}>
+        <View style={estilos.filaEntre}>
+          <Text style={txt.seccion()}>{hayStockBajo ? '⚠ Reposición pendiente' : 'Inventario saludable'}</Text>
+          {hayStockBajo && (
+            <Link href="/inventario" asChild style={{ paddingVertical: Esp.sm }}>
+              <Text style={{ color: Paleta.terracota, fontWeight: '600', fontSize: 11 }}>Ver todo</Text>
+            </Link>
+          )}
+        </View>
+        {hayStockBajo ? (
+          kpis.stockBajo.map((p) => (
+            <CardProducto key={p.id} producto={p} compacto />
+          ))
+        ) : null}
+      </View>
+
+      {/* Accesos rápidos */}
+      <View style={{ marginTop: Esp.xl, gap: Esp.md }}>
+        <Link href="/movimientos" asChild>
+          <View style={{ backgroundColor: Paleta.superficie, borderRadius: Radio.lg, borderWidth: 1, borderColor: Paleta.borde, padding: Esp.lg, alignItems: 'center', justifyContent: 'center', minWidth: 140, height: 100 }}>
+            <Text style={{ fontSize: 24 }}>🔄</Text>
+            <Text style={txt.cuerpo({ fontWeight: '600', marginTop: Esp.xs })}>Movimientos</Text>
+            <Text style={txt.secundario()}>Entradas y salidas</Text>
+          </View>
+        </Link>
+        <Link href="/reportes" asChild>
+          <View style={{ backgroundColor: Paleta.superficie, borderRadius: Radio.lg, borderWidth: 1, borderColor: Paleta.borde, padding: Esp.lg, alignItems: 'center', justifyContent: 'center', minWidth: 140, height: 100 }}>
+            <Text style={{ fontSize: 24 }}>📊</Text>
+            <Text style={txt.cuerpo({ fontWeight: '600', marginTop: Esp.xs })}>Reportes</Text>
+            <Text style={txt.secundario()}>Día · semana · mes</Text>
+          </View>
+        </Link>
+      </View>
+    </Pantalla>
   );
 }
-
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
-});
