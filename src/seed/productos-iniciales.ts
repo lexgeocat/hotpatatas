@@ -22,7 +22,7 @@ export interface SemillaCategoria {
 }
 
 export const CATEGORIAS_SEMILLA: SemillaCategoria[] = [
-  { nombre: 'Vajilla', color: '#C4552D', icono: 'restaurant' },
+  { nombre: 'Para llevar', color: '#C4552D', icono: 'restaurant' },
   { nombre: 'Bolsas', color: '#8A5A44', icono: 'bag' },
   { nombre: 'Insumos de cocina', color: '#5B7C99', icono: 'cut' },
   { nombre: 'Limpieza', color: '#2E7D32', icono: 'water' },
@@ -41,7 +41,8 @@ export const UNIDADES_SEMILLA = [
 ];
 
 export const AJUSTES_SEMILLA: Record<string, string> = {
-  nombreEstablecimiento: 'Mi Restaurante',
+  nombreEstablecimiento: 'Hot Patatas',
+  valorPollo: '28',
 };
 
 interface SemillaProducto {
@@ -77,10 +78,10 @@ function unidadesDeVentaSemilla(p: SemillaProducto): number {
 }
 
 export const PRODUCTOS_SEMILLA: SemillaProducto[] = [
-  // Vajilla
+  // Para llevar
   {
     nombre: 'Platos normales 26 cm',
-    categoria: 'Vajilla',
+    categoria: 'Para llevar',
     codigoBarras: null,
     unidadVenta: 'unidad',
     modoCalculo: 'unidades',
@@ -96,7 +97,7 @@ export const PRODUCTOS_SEMILLA: SemillaProducto[] = [
   },
   {
     nombre: 'Platos postre 21 cm',
-    categoria: 'Vajilla',
+    categoria: 'Para llevar',
     codigoBarras: null,
     unidadVenta: 'unidad',
     modoCalculo: 'unidades',
@@ -111,36 +112,52 @@ export const PRODUCTOS_SEMILLA: SemillaProducto[] = [
     observaciones: 'Caja 300 u',
   },
   {
-    nombre: 'Vasos agua 250 ml',
-    categoria: 'Vajilla',
+    nombre: 'Vasos para salsa 60 ml',
+    categoria: 'Para llevar',
+    codigoBarras: null,
+    unidadVenta: 'unidad',
+    modoCalculo: 'unidades',
+    precioCompra: 45,
+    cantidadCompra: null,
+    tamanoPorcion: null,
+    rendimientoUnidades: 500,
+    conversionUnidad: 1,
+    precioVenta: 0.8,
+    stockInicial: 500,
+    stockMinimo: 100,
+    observaciones: 'Caja 500 u - Vasos plástico para salsas',
+  },
+  {
+    nombre: 'Cajas para combo pollo + papas',
+    categoria: 'Para llevar',
+    codigoBarras: null,
+    unidadVenta: 'unidad',
+    modoCalculo: 'unidades',
+    precioCompra: 280,
+    cantidadCompra: null,
+    tamanoPorcion: null,
+    rendimientoUnidades: 200,
+    conversionUnidad: 1,
+    precioVenta: 4,
+    stockInicial: 200,
+    stockMinimo: 50,
+    observaciones: 'Caja 200 u - Cartón microcorrugado',
+  },
+  {
+    nombre: 'Bolsas de papel para pollo',
+    categoria: 'Para llevar',
     codigoBarras: null,
     unidadVenta: 'unidad',
     modoCalculo: 'unidades',
     precioCompra: 95,
     cantidadCompra: null,
     tamanoPorcion: null,
-    rendimientoUnidades: 200,
+    rendimientoUnidades: 250,
     conversionUnidad: 1,
-    precioVenta: 1.5,
-    stockInicial: 200,
-    stockMinimo: 50,
-    observaciones: 'Caja 200 u',
-  },
-  {
-    nombre: 'Copas vino 350 ml',
-    categoria: 'Vajilla',
-    codigoBarras: null,
-    unidadVenta: 'unidad',
-    modoCalculo: 'unidades',
-    precioCompra: 180,
-    cantidadCompra: null,
-    tamanoPorcion: null,
-    rendimientoUnidades: 100,
-    conversionUnidad: 1,
-    precioVenta: 3.5,
-    stockInicial: 100,
-    stockMinimo: 30,
-    observaciones: 'Caja 100 u - Cristal templado',
+    precioVenta: 1.2,
+    stockInicial: 250,
+    stockMinimo: 60,
+    observaciones: 'Paquete 250 u - Papel kraft resistente a grasa',
   },
 
   // Bolsas

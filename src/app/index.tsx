@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Card, Text } from 'react-native-paper';
 import { Link } from 'expo-router';
 import { useState } from 'react';
@@ -9,14 +9,18 @@ import { BarrasSimples, type DatoBarra } from '@/components/barras-simples';
 import { CardProducto } from '@/components/card-producto';
 import { Paleta } from '@/constants/tema';
 import { Esp, Radio, estilos, txt } from '@/constants/estilos';
-import { formatearBs, formatearNumero } from '@/utils/calculos';
-import { datosInicio } from '@/db/consultas';
+import { formatearBs, formatearNumero, formatearPct } from '@/utils/calculos';
+import { datosInicio, presupuestoVigente, leerAjuste } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+
+type EstadoPresupuesto = 'ok' | 'alerta' | 'excedido';
 
 export default function Dashboard() {
   const notificarCambio = useDatos((s) => s.notificarCambio);
   useDatos((s) => s.version);
   const kpis = datosInicio();
+  const presupuesto = presupuestoVigente();
+  const valorPollo = parseFloat(leerAjuste('valorPollo', '28'));
   const [refrescando, setRefrescando] = useState(false);
 
   const recargar = () => {
@@ -28,35 +32,98 @@ export default function Dashboard() {
   const barras: DatoBarra[] = kpis.ultimos7.map((d) => ({ etiqueta: d.etiqueta, valor: d.ganancia }));
   const total7 = kpis.ultimos7.reduce((a, b) => a + b.ganancia, 0);
   const hayStockBajo = kpis.stockBajo.length > 0;
+  const pollosEquivalentes = kpis.gananciaHoy > 0 && valorPollo > 0 ? Math.floor(kpis.gananciaHoy / valorPollo) : 0;
 
   return (
     <Pantalla
-      titulo="Hola 👋"
-      subtitulo="Inventario"
+      titulo="Hot Patatas"
+      subtitulo="Control de insumos"
       refrescando={refrescando}
       onRefrescar={recargar}>
-      {/* KPIs — 2x2 compacto */}
-      <View style={{ marginBottom: Esp.xl }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Esp.md, justifyContent: 'space-between' }}>
+      {/* KPIs principales — 2 tarjetas */}
+      <View style={styles.kpisContainer}>
+        <View style={styles.kpisRow}>
           <StatKpi
-            etiqueta="Ganancia hoy"
+            etiqueta="Margen de insumos — hoy"
             valor={formatearBs(kpis.gananciaHoy)}
             color={kpis.gananciaHoy >= 0 ? Paleta.verde : Paleta.rojo}
             detalle={kpis.gananciaAyer >= 0 ? `+${formatearBs(kpis.gananciaAyer)} ayer` : formatearBs(kpis.gananciaAyer)}
           />
           <StatKpi
-            etiqueta="Ventas hoy"
+            etiqueta="Valor interno hoy"
             valor={formatearBs(kpis.ventasHoy)}
             detalle={`${formatearNumero(kpis.unidadesHoy)} u`}
           />
         </View>
       </View>
 
+      {/* KPI extra: equivalente en pollos (referencial) */}
+      {pollosEquivalentes > 0 && (
+        <View style={styles.pollosContainer}>
+          <Card style={[estilos.tarjeta, styles.kpiPollos]}>
+            <View style={styles.pollosContenido}>
+              <Text style={styles.pollosIcon}>🍗</Text>
+              <View>
+                <Text style={styles.pollosLabel}>Equivalente en pollos vendidos (referencial)</Text>
+                <Text style={styles.pollosValor}>{pollosEquivalentes} pollos × Bs {valorPollo.toFixed(0)}</Text>
+              </View>
+            </View>
+            <Text style={styles.pollosNota}>
+              Basado en margen de insumos de hoy ÷ precio pollo (Bs {valorPollo.toFixed(0)}). Solo orientativo.
+            </Text>
+          </Card>
+        </View>
+      )}
+
+      {/* Presupuesto vigente */}
+      {presupuesto && (
+        <View style={styles.presupuestoContainer}>
+          <Link href="/presupuesto" asChild>
+            <Card style={[estilos.tarjeta, styles.presupuestoCard]}>
+              <View style={styles.presupuestoHeader}>
+                <Text style={styles.presupuestoTitulo}>Presupuesto del periodo</Text>
+                <BadgeEstado estado={presupuesto.estado as EstadoPresupuesto} />
+              </View>
+              <Text style={styles.presupuestoPeriodo}>
+                {new Date(presupuesto.desde).toLocaleDateString('es-BO', { day: '2-digit', month: 'short' })} —{' '}
+                {new Date(presupuesto.hasta).toLocaleDateString('es-BO', { day: '2-digit', month: 'short', year: 'numeric' })}
+              </Text>
+              <View style={styles.presupuestoBarras}>
+                <View style={styles.presupuestoItem}>
+                  <Text style={styles.presupuestoLabel}>Asignado</Text>
+                  <Text style={styles.presupuestoValor}>{formatearBs(presupuesto.montoAsignado)}</Text>
+                </View>
+                <View style={styles.presupuestoItem}>
+                  <Text style={styles.presupuestoLabel}>Gastado</Text>
+                  <Text style={styles.presupuestoValor}>{formatearBs(presupuesto.gastado)}</Text>
+                </View>
+                <View style={styles.presupuestoItem}>
+                  <Text style={styles.presupuestoLabel}>Disponible</Text>
+                  <Text style={[styles.presupuestoValor, styles.disponible]}>{formatearBs(presupuesto.disponible)}</Text>
+                </View>
+              </View>
+              <View style={styles.presupuestoProgreso}>
+                <View
+                  style={[
+                    styles.presupuestoBarra,
+                    { backgroundColor: colorEstado(presupuesto.estado as EstadoPresupuesto) },
+                    { width: `${Math.min(presupuesto.porcentajeUsado, 100)}%` },
+                  ]}
+                />
+              </View>
+              <Text style={[styles.presupuestoPct, { color: colorEstado(presupuesto.estado as EstadoPresupuesto) }]}>
+                {formatearPct(presupuesto.porcentajeUsado / 100)} usado · Ver más
+              </Text>
+            </Card>
+          </Link>
+        </View>
+      )}
+
       {/* Gráfico última semana */}
       <Card style={estilos.tarjeta}>
         <View style={estilos.filaEntre}>
           <View>
-            <Text style={txt.seccion()}>Ganancia · 7 días</Text>
+            <Text style={txt.seccion()}>Margen · 7 días</Text>
             <Text style={txt.secundario()}>Total {formatearBs(total7)}</Text>
           </View>
           <Link href="/reportes" asChild>
@@ -67,7 +134,7 @@ export default function Dashboard() {
       </Card>
 
       {/* Stock por debajo del mínimo */}
-      <View style={{ marginTop: Esp.xl, marginBottom: Esp.md }}>
+      <View style={styles.stockContainer}>
         <View style={estilos.filaEntre}>
           <Text style={txt.seccion()}>{hayStockBajo ? '⚠ Reposición pendiente' : 'Inventario saludable'}</Text>
           {hayStockBajo && (
@@ -84,16 +151,16 @@ export default function Dashboard() {
       </View>
 
       {/* Accesos rápidos */}
-      <View style={{ marginTop: Esp.xl, gap: Esp.md }}>
+      <View style={styles.quickLinksContainer}>
         <Link href="/movimientos" asChild>
-          <View style={{ backgroundColor: Paleta.superficie, borderRadius: Radio.lg, borderWidth: 1, borderColor: Paleta.borde, padding: Esp.lg, alignItems: 'center', justifyContent: 'center', minWidth: 140, height: 100 }}>
+          <View style={styles.quickCard}>
             <Text style={{ fontSize: 24 }}>🔄</Text>
             <Text style={txt.cuerpo({ fontWeight: '600', marginTop: Esp.xs })}>Movimientos</Text>
             <Text style={txt.secundario()}>Entradas y salidas</Text>
           </View>
         </Link>
         <Link href="/reportes" asChild>
-          <View style={{ backgroundColor: Paleta.superficie, borderRadius: Radio.lg, borderWidth: 1, borderColor: Paleta.borde, padding: Esp.lg, alignItems: 'center', justifyContent: 'center', minWidth: 140, height: 100 }}>
+          <View style={styles.quickCard}>
             <Text style={{ fontSize: 24 }}>📊</Text>
             <Text style={txt.cuerpo({ fontWeight: '600', marginTop: Esp.xs })}>Reportes</Text>
             <Text style={txt.secundario()}>Día · semana · mes</Text>
@@ -103,3 +170,63 @@ export default function Dashboard() {
     </Pantalla>
   );
 }
+
+function BadgeEstado({ estado }: { estado: EstadoPresupuesto }) {
+  const colores = {
+    ok: { bg: Paleta.verdeSuave, txt: Paleta.verdeOscuro, label: 'OK' },
+    alerta: { bg: Paleta.amarilloSuave, txt: Paleta.amarilloOscuro, label: '⚠ 90%' },
+    excedido: { bg: Paleta.rojoSuave, txt: Paleta.rojo, label: '🔴 Excedido' },
+  };
+  const c = colores[estado];
+  return (
+    <View style={[styles.badge, { backgroundColor: c.bg }]}>
+      <Text style={[txt.caption(), { color: c.txt, fontWeight: '700' }]}>{c.label}</Text>
+    </View>
+  );
+}
+
+function colorEstado(estado: EstadoPresupuesto): string {
+  if (estado === 'excedido') return Paleta.rojo;
+  if (estado === 'alerta') return Paleta.amarillo;
+  return Paleta.verde;
+}
+
+const styles = StyleSheet.create({
+  kpisContainer: { marginBottom: Esp.lg },
+  kpisRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Esp.md, justifyContent: 'space-between' },
+  pollosContainer: { marginBottom: Esp.lg },
+  kpiPollos: { backgroundColor: Paleta.terracotaMuySuave },
+  pollosContenido: { flexDirection: 'row', alignItems: 'center', gap: Esp.md, marginBottom: Esp.xs },
+  pollosIcon: { fontSize: 28 },
+  pollosLabel: { fontSize: 12, color: Paleta.tintaSecundaria },
+  pollosValor: { fontSize: 18, fontWeight: '700', color: Paleta.terracota },
+  pollosNota: { fontSize: 10, color: Paleta.tintaSecundaria, fontStyle: 'italic' },
+  presupuestoContainer: { marginBottom: Esp.lg },
+  presupuestoCard: {},
+  presupuestoHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Esp.xs },
+  presupuestoTitulo: { fontSize: 15, fontWeight: '700', color: Paleta.tinta },
+  presupuestoPeriodo: { fontSize: 11, color: Paleta.tintaSecundaria, marginBottom: Esp.md },
+  presupuestoBarras: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Esp.md },
+  presupuestoItem: { alignItems: 'center', flex: 1 },
+  presupuestoLabel: { fontSize: 10, color: Paleta.tintaSecundaria, marginBottom: 2 },
+  presupuestoValor: { fontSize: 14, fontWeight: '700', color: Paleta.tinta },
+  disponible: { color: Paleta.verde },
+  presupuestoProgreso: { height: 6, backgroundColor: Paleta.borde, borderRadius: 3, overflow: 'hidden', marginBottom: Esp.xs },
+  presupuestoBarra: { height: '100%', borderRadius: 3 },
+  presupuestoPct: { textAlign: 'right', fontSize: 11, fontWeight: '600' },
+  stockContainer: { marginTop: Esp.xl, marginBottom: Esp.md },
+  quickLinksContainer: { marginTop: Esp.xl, gap: Esp.md },
+  quickCard: {
+    backgroundColor: Paleta.superficie,
+    borderRadius: Radio.lg,
+    borderWidth: 1,
+    borderColor: Paleta.borde,
+    padding: Esp.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 140,
+    height: 100,
+    flex: 1,
+  },
+  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
+});

@@ -386,12 +386,12 @@ export function FormProducto({
           </Text>
         </View>
 
-        {/* Paso 4: venta */}
-        {tituloSeccion(4, 'Precio de venta / descuento')}
+        {/* Paso 4: tarifa interna */}
+        {tituloSeccion(4, 'Tarifa interna y margen')}
         <ControlledInput
           control={control}
           name="precioVenta"
-          label="Precio de venta por unidad (Bs)"
+          label="Tarifa interna de reposición (Bs/unidad)"
           placeholder="Pendiente (opcional por ahora)"
           keyboardType="decimal-pad"
           left={<TextInput.Affix text="Bs" />}
@@ -399,7 +399,7 @@ export function FormProducto({
         />
         <Text style={styles.detalle}>
           {/* eslint-disable-next-line react/no-unescaped-entities */}
-          Si lo dejas vacío, el producto queda "a definir" y no genera ganancia en reportes.
+          Si lo dejas vacío, el producto queda "a definir" y no genera margen en reportes.
         </Text>
 
         <View style={styles.tarjetaVivo}>

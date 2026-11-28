@@ -22,6 +22,7 @@ import {
   movimientos,
   productos,
   unidadesMedida,
+  presupuestos,
   type Categoria,
   type Movimiento,
   type Producto,
@@ -647,6 +648,99 @@ export function guardarAjuste(clave: string, valor: string): void {
   }
 }
 
+/* --------------------------------------------------------------
+   Presupuestos (Fase 1)
+   -------------------------------------------------------------- */
+
+export interface PresupuestoVigente {
+  id: string;
+  desde: string;
+  hasta: string;
+  montoAsignado: number;
+  gastado: number;
+  disponible: number;
+  porcentajeUsado: number;
+  nota: string | null;
+  estado: 'ok' | 'alerta' | 'excedido'; // < 90% ok, 90-100% alerta, > 100% excedido
+}
+
+export function crearPresupuesto(d: { desde: string; hasta: string; montoAsignado: number; nota?: string }): Resultado<void> {
+  try {
+    obtenerDb()
+      .insert(presupuestos)
+      .values({ id: nuevoId(), desde: d.desde, hasta: d.hasta, montoAsignado: d.montoAsignado, nota: d.nota ?? null })
+      .run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+function gastoEntradasEnRango(desde: string, hasta: string): number {
+  const db = obtenerDb();
+  const filas = db
+    .select({ costoTotal: movimientos.costoTotal })
+    .from(movimientos)
+    .where(and(eq(movimientos.tipo, 'entrada'), gte(movimientos.fecha, desde), lte(movimientos.fecha, hasta)))
+    .all();
+  return filas.reduce((acc, f) => acc + (f.costoTotal ?? 0), 0);
+}
+
+export function presupuestoVigente(fecha = new Date()): PresupuestoVigente | null {
+  const iso = fecha.toISOString().slice(0, 10);
+  const fila = obtenerDb()
+    .select()
+    .from(presupuestos)
+    .where(and(lte(presupuestos.desde, iso), gte(presupuestos.hasta, iso)))
+    .orderBy(desc(presupuestos.creadoEn))
+    .get();
+
+  if (!fila) return null;
+
+  const gastado = gastoEntradasEnRango(fila.desde, fila.hasta);
+  const disponible = fila.montoAsignado - gastado;
+  const porcentajeUsado = fila.montoAsignado > 0 ? (gastado / fila.montoAsignado) * 100 : 0;
+
+  let estado: PresupuestoVigente['estado'] = 'ok';
+  if (porcentajeUsado >= 100) estado = 'excedido';
+  else if (porcentajeUsado >= 90) estado = 'alerta';
+
+  return {
+    id: fila.id,
+    desde: fila.desde,
+    hasta: fila.hasta,
+    montoAsignado: fila.montoAsignado,
+    gastado,
+    disponible,
+    porcentajeUsado,
+    nota: fila.nota,
+    estado,
+  };
+}
+
+export function listarPresupuestos(): PresupuestoVigente[] {
+  const filas = obtenerDb().select().from(presupuestos).orderBy(desc(presupuestos.creadoEn)).all();
+  return filas.map((f) => {
+    const gastado = gastoEntradasEnRango(f.desde, f.hasta);
+    const disponible = f.montoAsignado - gastado;
+    const porcentajeUsado = f.montoAsignado > 0 ? (gastado / f.montoAsignado) * 100 : 0;
+    let estado: PresupuestoVigente['estado'] = 'ok';
+    if (porcentajeUsado >= 100) estado = 'excedido';
+    else if (porcentajeUsado >= 90) estado = 'alerta';
+    return {
+      id: f.id,
+      desde: f.desde,
+      hasta: f.hasta,
+      montoAsignado: f.montoAsignado,
+      gastado,
+      disponible,
+      porcentajeUsado,
+      nota: f.nota,
+      estado,
+    };
+  });
+}
+
 export function listarUnidadesMedida(): UnidadMedida[] {
   return obtenerDb().select().from(unidadesMedida).orderBy(asc(unidadesMedida.nombre)).all();
 }
@@ -670,12 +764,12 @@ export function agregarUnidadMedida(nombre: string): Resultado<void> {
 
 /**
  * Exporta toda la base de datos como JSON legible (categorías, unidades,
- * ajustes, productos y movimientos), listo para compartir con expo-sharing.
+ * ajustes, productos, movimientos y presupuestos), listo para compartir con expo-sharing.
  */
 export function exportarCopiaJson(): string {
   const db = obtenerDb();
   const payload = {
-    app: 'Inventario Restaurante',
+    app: 'Hot Patatas — Insumos',
     version: 1,
     generadoEn: new Date().toISOString(),
     categorias: db.select().from(categorias).all(),
@@ -683,6 +777,7 @@ export function exportarCopiaJson(): string {
     ajustes: db.select().from(ajustes).all(),
     productos: db.select().from(productos).all(),
     movimientos: db.select().from(movimientos).all(),
+    presupuestos: db.select().from(presupuestos).all(),
   };
   return JSON.stringify(payload, null, 2);
 }

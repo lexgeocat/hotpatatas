@@ -71,7 +71,7 @@ export const movimientos = sqliteTable(
     productoId: text('producto_id')
       .notNull()
       .references(() => productos.id, { onDelete: 'cascade' }),
-    tipo: text('tipo', { enum: ['entrada', 'salida'] }).notNull(),
+    tipo: text('tipo', { enum: ['entrada', 'salida', 'merma'] }).notNull(),
     cantidad: real('cantidad').notNull(),
     /** ISO local "YYYY-MM-DDTHH:mm:ss" (para agrupar por día/semana/mes). */
     fecha: text('fecha').notNull(),
@@ -91,6 +91,29 @@ export const movimientos = sqliteTable(
     index('idx_movimientos_producto').on(t.productoId),
   ],
 );
+
+/** Presupuestos del supervisor (Fase 1). */
+export const presupuestos = sqliteTable(
+  'presupuestos',
+  {
+    id: text('id').primaryKey(),
+    /** Inicio del periodo (ISO date). */
+    desde: text('desde').notNull(),
+    /** Fin del periodo (ISO date). */
+    hasta: text('hasta').notNull(),
+    /** Monto asignado por el dueño (Bs). */
+    montoAsignado: real('monto_asignado').notNull(),
+    /** Nota opcional. */
+    nota: text('nota'),
+    creadoEn: text('creado_en')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [index('idx_presupuestos_fecha').on(t.desde)],
+);
+
+export type Presupuesto = typeof presupuestos.$inferSelect;
+export type NuevoPresupuesto = typeof presupuestos.$inferInsert;
 
 export type Categoria = typeof categorias.$inferSelect;
 export type NuevaCategoria = typeof categorias.$inferInsert;
