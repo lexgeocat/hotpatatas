@@ -23,7 +23,11 @@ import {
   productos,
   unidadesMedida,
   presupuestos,
+  kitsVenta,
+  kitsVentaItems,
   type Categoria,
+  type KitVenta,
+  type KitVentaItem,
   type Movimiento,
   type Producto,
   type UnidadMedida,
@@ -868,12 +872,206 @@ export function agregarUnidadMedida(nombre: string): Resultado<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Kits de consumo por venta (Fase 5)
+// ---------------------------------------------------------------------------
+
+export interface KitItemConProducto extends KitVentaItem {
+  productoNombre: string;
+  productoUnidad: string;
+  stockActual: number;
+}
+
+export interface KitConItems extends KitVenta {
+  items: KitItemConProducto[];
+}
+
+export function listarKitsVenta(activos = true): KitConItems[] {
+  const db = obtenerDb();
+  const kits = db
+    .select()
+    .from(kitsVenta)
+    .where(activos ? eq(kitsVenta.activo, true) : undefined)
+    .orderBy(desc(kitsVenta.creadoEn))
+    .all();
+
+  return kits.map((kit) => {
+    const items = db
+      .select({
+        id: kitsVentaItems.id,
+        kitId: kitsVentaItems.kitId,
+        productoId: kitsVentaItems.productoId,
+        cantidadPorVenta: kitsVentaItems.cantidadPorVenta,
+        creadoEn: kitsVentaItems.creadoEn,
+        productoNombre: sql<string>`coalesce(${productos.nombre}, 'Producto eliminado')`,
+        productoUnidad: sql<string>`coalesce(${productos.unidadVenta}, 'unidad')`,
+        stockActual: sql<number>`coalesce(${productos.stockActual}, 0)`,
+      })
+      .from(kitsVentaItems)
+      .leftJoin(productos, eq(kitsVentaItems.productoId, productos.id))
+      .where(eq(kitsVentaItems.kitId, kit.id))
+      .all();
+    return { ...kit, items };
+  });
+}
+
+export function obtenerKitVenta(id: string): KitConItems | null {
+  const db = obtenerDb();
+  const kit = db.select().from(kitsVenta).where(eq(kitsVenta.id, id)).get();
+  if (!kit) return null;
+  const items = db
+    .select({
+      id: kitsVentaItems.id,
+      kitId: kitsVentaItems.kitId,
+      productoId: kitsVentaItems.productoId,
+      cantidadPorVenta: kitsVentaItems.cantidadPorVenta,
+      creadoEn: kitsVentaItems.creadoEn,
+      productoNombre: sql<string>`coalesce(${productos.nombre}, 'Producto eliminado')`,
+      productoUnidad: sql<string>`coalesce(${productos.unidadVenta}, 'unidad')`,
+      stockActual: sql<number>`coalesce(${productos.stockActual}, 0)`,
+    })
+    .from(kitsVentaItems)
+    .leftJoin(productos, eq(kitsVentaItems.productoId, productos.id))
+    .where(eq(kitsVentaItems.kitId, kit.id))
+    .all();
+  return { ...kit, items };
+}
+
+export function crearKitVenta(d: { nombre: string; unidadVenta: string; precioReferencia?: number }): Resultado<void> {
+  try {
+    obtenerDb()
+      .insert(kitsVenta)
+      .values({ id: nuevoId(), nombre: d.nombre, unidadVenta: d.unidadVenta, precioReferencia: d.precioReferencia ?? null })
+      .run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+export function actualizarKitVenta(id: string, d: { nombre?: string; unidadVenta?: string; precioReferencia?: number | null; activo?: boolean }): Resultado<void> {
+  try {
+    const valores: Record<string, any> = {};
+    if (d.nombre !== undefined) valores.nombre = d.nombre;
+    if (d.unidadVenta !== undefined) valores.unidadVenta = d.unidadVenta;
+    if (d.precioReferencia !== undefined) valores.precioReferencia = d.precioReferencia;
+    if (d.activo !== undefined) valores.activo = d.activo;
+    if (Object.keys(valores).length === 0) return { ok: true, data: undefined };
+    obtenerDb().update(kitsVenta).set(valores).where(eq(kitsVenta.id, id)).run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+export function eliminarKitVenta(id: string): Resultado<void> {
+  try {
+    obtenerDb().delete(kitsVentaItems).where(eq(kitsVentaItems.kitId, id)).run();
+    obtenerDb().delete(kitsVenta).where(eq(kitsVenta.id, id)).run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+export function agregarItemKit(kitId: string, productoId: string, cantidadPorVenta: number): Resultado<void> {
+  if (cantidadPorVenta <= 0) return { ok: false, error: 'La cantidad debe ser mayor que 0.' };
+  try {
+    obtenerDb()
+      .insert(kitsVentaItems)
+      .values({ id: nuevoId(), kitId, productoId, cantidadPorVenta })
+      .run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+export function actualizarItemKit(id: string, cantidadPorVenta: number): Resultado<void> {
+  if (cantidadPorVenta <= 0) return { ok: false, error: 'La cantidad debe ser mayor que 0.' };
+  try {
+    obtenerDb().update(kitsVentaItems).set({ cantidadPorVenta }).where(eq(kitsVentaItems.id, id)).run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+export function eliminarItemKit(id: string): Resultado<void> {
+  try {
+    obtenerDb().delete(kitsVentaItems).where(eq(kitsVentaItems.id, id)).run();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return { ok: false, error: mensajeError(e) };
+  }
+}
+
+/** Registra una venta (ej. 85 pollos) y genera automáticamente las salidas de todos los items del kit. */
+export function registrarVentaKit(kitId: string, cantidadVentas: number, fecha: Date, nota?: string): Resultado<{ itemsGenerados: number }> {
+  if (cantidadVentas <= 0) return { ok: false, error: 'La cantidad de ventas debe ser mayor que 0.' };
+
+  const kit = obtenerKitVenta(kitId);
+  if (!kit) return { ok: false, error: 'Kit no encontrado.' };
+  if (kit.items.length === 0) return { ok: false, error: 'El kit no tiene items configurados.' };
+
+  // Validar stock suficiente para todos los items
+  for (const item of kit.items) {
+    const necesario = item.cantidadPorVenta * cantidadVentas;
+    if (item.stockActual < necesario) {
+      return { ok: false, error: `Stock insuficiente: ${item.productoNombre} (hay ${item.stockActual} ${item.productoUnidad}, necesita ${necesario}).` };
+    }
+  }
+
+  return obtenerDb().transaction((tx: any) => {
+    const f = formatearFechaGuardable(fecha);
+    let itemsGenerados = 0;
+
+    for (const item of kit.items) {
+      const cantidad = item.cantidadPorVenta * cantidadVentas;
+      // Obtener producto completo para calcular costo
+      const prod = tx.select().from(productos).where(eq(productos.id, item.productoId)).get();
+      if (!prod) continue;
+      const costoReal = costoDeProducto(prod);
+      const costoTotal = redondear(cantidad * costoReal, 2);
+      const precioVentaSnap = prod.precioVenta;
+      const valorTotal = precioVentaSnap != null ? redondear(cantidad * precioVentaSnap, 2) : null;
+      const gananciaTotal = valorTotal != null ? redondear(valorTotal - costoTotal, 2) : null;
+
+      tx.insert(movimientos)
+        .values({
+          id: nuevoId(),
+          productoId: item.productoId,
+          tipo: 'salida',
+          cantidad,
+          fecha: f,
+          costoUnitarioSnapshot: costoReal,
+          precioVentaSnapshot: precioVentaSnap,
+          costoTotal,
+          valorTotal,
+          gananciaTotal,
+          nota: `Venta kit "${kit.nombre}" × ${cantidadVentas} ${kit.unidadVenta}${nota ? ` — ${nota}` : ''}`,
+          creadoEn: f,
+        })
+        .run();
+
+      tx.update(productos)
+        .set({ stockActual: prod.stockActual - cantidad, actualizadoEn: f })
+        .where(eq(productos.id, item.productoId))
+        .run();
+
+      itemsGenerados++;
+    }
+
+    return { ok: true, data: { itemsGenerados } };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Copia de seguridad (Ajustes, plan §7)
 // ---------------------------------------------------------------------------
 
 /**
  * Exporta toda la base de datos como JSON legible (categorías, unidades,
- * ajustes, productos, movimientos y presupuestos), listo para compartir con expo-sharing.
+ * ajustes, productos, movimientos, presupuestos y kits), listo para compartir con expo-sharing.
  */
 export function exportarCopiaJson(): string {
   const db = obtenerDb();
@@ -887,6 +1085,8 @@ export function exportarCopiaJson(): string {
     productos: db.select().from(productos).all(),
     movimientos: db.select().from(movimientos).all(),
     presupuestos: db.select().from(presupuestos).all(),
+    kitsVenta: db.select().from(kitsVenta).all(),
+    kitsVentaItems: db.select().from(kitsVentaItems).all(),
   };
   return JSON.stringify(payload, null, 2);
 }

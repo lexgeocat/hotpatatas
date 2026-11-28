@@ -112,6 +112,58 @@ export const presupuestos = sqliteTable(
   (t) => [index('idx_presupuestos_fecha').on(t.desde)],
 );
 
+/** Kits de consumo por venta (Fase 5).
+ *  Define cuántas unidades de cada insumo se consumen por cada "venta" (ej. 1 pollo).
+ *  Permite automatizar el registro de salidas: "hoy se vendieron 85 pollos" → descuenta stock de todos los items del kit.
+ */
+export const kitsVenta = sqliteTable(
+  'kits_venta',
+  {
+    id: text('id').primaryKey(),
+    /** Nombre del kit (ej. "Kit pollo para llevar"). */
+    nombre: text('nombre').notNull().unique(),
+    /** Qué se considera "una venta" para este kit (ej. "pollo", "combo"). */
+    unidadVenta: text('unidad_venta').notNull().default('pollo'),
+    /** Precio de referencia por unidad de venta (para KPIs). */
+    precioReferencia: real('precio_referencia'),
+    /** Activo para aparecer en la pantalla de carga. */
+    activo: integer('activo', { mode: 'boolean' }).notNull().default(true),
+    creadoEn: text('creado_en')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [index('idx_kits_venta_activo').on(t.activo)],
+);
+
+/** Items que componen un kit (Fase 5). */
+export const kitsVentaItems = sqliteTable(
+  'kits_venta_items',
+  {
+    id: text('id').primaryKey(),
+    kitId: text('kit_id')
+      .notNull()
+      .references(() => kitsVenta.id, { onDelete: 'cascade' }),
+    /** Producto insumo que se descuenta. */
+    productoId: text('producto_id')
+      .notNull()
+      .references(() => productos.id, { onDelete: 'cascade' }),
+    /** Cuántas unidades de este producto se consumen por cada "venta". */
+    cantidadPorVenta: real('cantidad_por_venta').notNull(),
+    creadoEn: text('creado_en')
+      .notNull()
+      .default(sql`(datetime('now'))`),
+  },
+  (t) => [
+    index('idx_kits_items_kit').on(t.kitId),
+    index('idx_kits_items_producto').on(t.productoId),
+  ],
+);
+
+export type KitVenta = typeof kitsVenta.$inferSelect;
+export type NuevoKitVenta = typeof kitsVenta.$inferInsert;
+export type KitVentaItem = typeof kitsVentaItems.$inferSelect;
+export type NuevoKitVentaItem = typeof kitsVentaItems.$inferInsert;
+
 export type Presupuesto = typeof presupuestos.$inferSelect;
 export type NuevoPresupuesto = typeof presupuestos.$inferInsert;
 

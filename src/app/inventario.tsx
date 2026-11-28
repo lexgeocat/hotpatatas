@@ -93,7 +93,7 @@ export default function Inventario() {
       <FAB
         icon="plus"
         label="Nuevo"
-        onPress={() => router.push('/producto/nuevo')}
+        onPress={() => router.push('/producto/nuevo' as any)}
         style={{
           position: 'absolute',
           right: Esp.lg,

@@ -54,7 +54,7 @@ export default function Movimientos() {
       <FAB
         icon="arrow-down"
         label="Entrada"
-        onPress={() => router.push('/movimiento/entrada')}
+        onPress={() => router.push('/movimiento/entrada' as any)}
         style={{ flex: 1, backgroundColor: Paleta.verde }}
         color="#fff"
         uppercase={false}
@@ -62,7 +62,7 @@ export default function Movimientos() {
       <FAB
         icon="arrow-up"
         label="Salida"
-        onPress={() => router.push('/movimiento/salida')}
+        onPress={() => router.push('/movimiento/salida' as any)}
         style={{ flex: 1, backgroundColor: Paleta.terracota }}
         color="#fff"
         uppercase={false}
