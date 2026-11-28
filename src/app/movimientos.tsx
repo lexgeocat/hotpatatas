@@ -12,7 +12,7 @@ import { fechaRelativa } from '@/utils/fechas';
 import { listarMovimientos, listarProductos } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
 
-type TipoFiltro = 'todos' | 'entrada' | 'salida';
+type TipoFiltro = 'todos' | 'entrada' | 'salida' | 'merma';
 
 export default function Movimientos() {
   const insets = useSafeAreaInsets();
@@ -27,20 +27,23 @@ export default function Movimientos() {
   });
 
   const totales = useMemo(() => {
-    let entradas = 0, salidas = 0, ganancia = 0;
+    let entradas = 0, salidas = 0, mermas = 0, ganancia = 0;
     for (const m of movimientos) {
       if (m.tipo === 'entrada') entradas += m.cantidad;
-      else {
+      else if (m.tipo === 'salida') {
         salidas += m.cantidad;
         ganancia += m.gananciaTotal ?? 0;
+      } else if (m.tipo === 'merma') {
+        mermas += m.cantidad;
+        // mermas NO generan ganancia
       }
     }
-    return { entradas, salidas, ganancia };
+    return { entradas, salidas, mermas, ganancia };
   }, [movimientos]);
 
   return (
     <View style={[estilos.raiz, { flex: 1 }]}>
-      <Pantalla titulo="Movimientos" subtitulo="Historial de entradas y salidas">
+      <Pantalla titulo="Movimientos" subtitulo="Historial de entradas, salidas y mermas">
         {/* Filtro tipo */}
         <SegmentedButtons
           value={tipo}
@@ -49,6 +52,7 @@ export default function Movimientos() {
             { value: 'todos', label: 'Todos' },
             { value: 'entrada', label: 'Entradas' },
             { value: 'salida', label: 'Salidas' },
+            { value: 'merma', label: 'Mermas' },
           ]}
           style={{ marginBottom: Esp.md }}
         />
@@ -78,6 +82,7 @@ export default function Movimientos() {
         <View style={{ flexDirection: 'row', gap: Esp.sm, marginBottom: Esp.lg }}>
           <Resumen etiqueta="Entradas" valor={`${formatearNumero(totales.entradas)} u`} color={Paleta.verde} fondo={Paleta.verdeSuave} />
           <Resumen etiqueta="Salidas" valor={`${formatearNumero(totales.salidas)} u`} color={Paleta.rojo} fondo={Paleta.rojoSuave} />
+          <Resumen etiqueta="Mermas" valor={`${formatearNumero(totales.mermas)} u`} color={Paleta.amarilloOscuro} fondo={Paleta.amarilloSuave} />
           <Resumen etiqueta="Ganancia" valor={formatearBs(totales.ganancia)} color={Paleta.terracotaOscuro} fondo={Paleta.terracotaSuave} />
         </View>
 
@@ -86,49 +91,65 @@ export default function Movimientos() {
           <EstadoVacio
             icono="📋"
             titulo="Sin movimientos"
-            detalle={tipo !== 'todos' || productoId ? 'Probá con otros filtros' : 'Registrá la primera entrada o salida'}
+            detalle={tipo !== 'todos' || productoId ? 'Probá con otros filtros' : 'Registrá la primera entrada, salida o merma'}
           />
         ) : (
           <View style={{ gap: Esp.sm }}>
-            {movimientos.map((m) => (
-              <View
-                key={m.id}
-                style={[
-                  estilos.tarjeta,
-                  { padding: Esp.md, borderLeftWidth: 3, borderLeftColor: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde },
-                ]}>
-                <View style={estilos.filaEntre}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[txt.cuerpo(), { fontWeight: '600' }]} numberOfLines={1}>
-                      {m.productoNombre}
-                    </Text>
-                    <Text style={txt.secundario()}>{fechaRelativa(m.fecha)}</Text>
-                  </View>
-                  <Text
-                    style={[
-                      txt.valor(),
-                      { color: m.tipo === 'salida' ? Paleta.rojo : Paleta.verde, marginLeft: Esp.sm },
-                    ]}>
-                    {m.tipo === 'salida' ? '−' : '+'}
-                    {formatearNumero(m.cantidad)} {m.unidadVenta}
-                  </Text>
-                </View>
-
-                {m.gananciaTotal != null && (
-                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: Esp.sm, gap: Esp.md }}>
-                    <Text style={txt.caption()}>Costo {formatearBs(m.costoTotal)}</Text>
-                    <Text style={txt.caption()}>Venta {formatearBs(m.valorTotal)}</Text>
+            {movimientos.map((m) => {
+              const esMerma = m.tipo === 'merma';
+              const colorBorde = esMerma ? Paleta.amarillo : m.tipo === 'salida' ? Paleta.rojo : Paleta.verde;
+              const signo = m.tipo === 'entrada' ? '+' : '−';
+              return (
+                <View
+                  key={m.id}
+                  style={[
+                    estilos.tarjeta,
+                    { padding: Esp.md, borderLeftWidth: 3, borderLeftColor: colorBorde },
+                  ]}>
+                  <View style={estilos.filaEntre}>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Esp.xs }}>
+                        <Text style={[txt.cuerpo(), { fontWeight: '600' }]} numberOfLines={1}>
+                          {m.productoNombre}
+                        </Text>
+                        {esMerma && (
+                          <Text style={{ fontSize: 11, color: Paleta.amarilloOscuro, fontWeight: '700' }}>MERMA</Text>
+                        )}
+                      </View>
+                      <Text style={txt.secundario()}>{fechaRelativa(m.fecha)}</Text>
+                    </View>
                     <Text
                       style={[
-                        txt.caption(),
-                        { color: m.gananciaTotal >= 0 ? Paleta.verde : Paleta.rojo, fontWeight: '700' },
+                        txt.valor(),
+                        { color: colorBorde, marginLeft: Esp.sm },
                       ]}>
-                      {m.gananciaTotal >= 0 ? '+' : ''}{formatearBs(m.gananciaTotal)}
+                      {signo}{formatearNumero(m.cantidad)} {m.unidadVenta}
                     </Text>
                   </View>
-                )}
-              </View>
-            ))}
+
+                  {m.gananciaTotal != null && !esMerma && (
+                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: Esp.sm, gap: Esp.md }}>
+                      <Text style={txt.caption()}>Costo {formatearBs(m.costoTotal)}</Text>
+                      <Text style={txt.caption()}>Venta {formatearBs(m.valorTotal)}</Text>
+                      <Text
+                        style={[
+                          txt.caption(),
+                          { color: m.gananciaTotal >= 0 ? Paleta.verde : Paleta.rojo, fontWeight: '700' },
+                        ]}>
+                        {m.gananciaTotal >= 0 ? '+' : ''}{formatearBs(m.gananciaTotal)}
+                      </Text>
+                    </View>
+                  )}
+                  {esMerma && (
+                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: Esp.sm }}>
+                      <Text style={[txt.caption(), { color: Paleta.rojo, fontWeight: '700' }]}>
+                        Costo perdido: {formatearBs(m.costoTotal)}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              );
+            })}
           </View>
         )}
       </Pantalla>

@@ -1,5 +1,5 @@
 import { addDays, endOfDay, format, parseISO, startOfDay, subDays } from 'date-fns';
-import { and, asc, desc, eq, gte, like, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import { claveDia, formatearFechaGuardable, rangoPeriodo } from '@/utils/fechas';
 import {
@@ -342,7 +342,7 @@ export interface MovimientoEnriquecido extends Movimiento {
 
 export interface FiltroMovimientos {
   productoId?: string;
-  tipo?: 'entrada' | 'salida' | null;
+  tipo?: 'entrada' | 'salida' | 'merma' | null;
   limite?: number;
 }
 
@@ -378,7 +378,7 @@ export function listarMovimientos(filtro: FiltroMovimientos = {}): MovimientoEnr
 
 export interface ArgumentosMovimiento {
   productoId: string;
-  tipo: 'entrada' | 'salida';
+  tipo: 'entrada' | 'salida' | 'merma';
   cantidad: number;
   fecha: Date;
   nota?: string | null;
@@ -387,7 +387,9 @@ export interface ArgumentosMovimiento {
 /**
  * Registra un movimiento en transacción (plan §5.3):
  * guarda snapshots de costo/venta vigentes y actualiza el stock.
- * En salidas, valida stock suficiente (plan §10).
+ * - entrada: suma stock, genera ganancia si hay precioVenta
+ * - salida: resta stock, genera ganancia si hay precioVenta
+ * - merma: resta stock, NO genera ganancia (pérdida/daño)
  */
 export function registrarMovimiento(args: ArgumentosMovimiento): Resultado<void> {
   const cantidad = redondear(args.cantidad, 4);
@@ -402,13 +404,33 @@ export function registrarMovimiento(args: ArgumentosMovimiento): Resultado<void>
     const res = resumenMovimiento(cantidad, costo, fila.precioVenta);
 
     let stockNuevo: number;
+    let costoTotal: number;
+    let valorTotal: number | null;
+    let gananciaTotal: number | null;
+
     if (args.tipo === 'salida') {
       if (salidaSuperaStock(fila.stockActual, cantidad)) {
         return { ok: false, error: `Stock insuficiente: hay ${String(fila.stockActual).replace('.', ',')} ${fila.unidadVenta} (necesitas ${String(cantidad).replace('.', ',')}).` };
       }
       stockNuevo = stockDespuesDeSalida(fila.stockActual, cantidad);
+      costoTotal = res.costoTotal;
+      valorTotal = res.valorTotal;
+      gananciaTotal = res.gananciaTotal;
+    } else if (args.tipo === 'merma') {
+      // Merma: descuenta stock, registra costo, pero NO genera ganancia
+      if (salidaSuperaStock(fila.stockActual, cantidad)) {
+        return { ok: false, error: `Stock insuficiente para merma: hay ${String(fila.stockActual).replace('.', ',')} ${fila.unidadVenta}.` };
+      }
+      stockNuevo = stockDespuesDeSalida(fila.stockActual, cantidad);
+      costoTotal = res.costoTotal;
+      valorTotal = null;
+      gananciaTotal = null;
     } else {
+      // entrada
       stockNuevo = stockDespuesDeEntrada(fila.stockActual, cantidad);
+      costoTotal = res.costoTotal;
+      valorTotal = res.valorTotal;
+      gananciaTotal = res.gananciaTotal;
     }
 
     const f = formatearFechaGuardable(args.fecha);
@@ -420,10 +442,10 @@ export function registrarMovimiento(args: ArgumentosMovimiento): Resultado<void>
         cantidad,
         fecha: f,
         costoUnitarioSnapshot: costo,
-        precioVentaSnapshot: fila.precioVenta,
-        costoTotal: res.costoTotal,
-        valorTotal: res.valorTotal,
-        gananciaTotal: res.gananciaTotal,
+        precioVentaSnapshot: args.tipo === 'merma' ? null : fila.precioVenta,
+        costoTotal,
+        valorTotal,
+        gananciaTotal,
         nota: args.nota ?? null,
         creadoEn: f,
       })
@@ -466,11 +488,29 @@ export interface ReportePeriodo {
   porProducto: ProductoReporte[];
 }
 
-function salidasEnRango(desde: string, hasta: string): Movimiento[] {
-  return obtenerDb()
+function salidasEnRango(desde: string, hasta: string, filtros?: { productoId?: string; categoriaId?: string }): Movimiento[] {
+  const db = obtenerDb();
+  const conds = [eq(movimientos.tipo, 'salida'), gte(movimientos.fecha, desde), lte(movimientos.fecha, hasta)];
+
+  if (filtros?.productoId) {
+    conds.push(eq(movimientos.productoId, filtros.productoId));
+  } else if (filtros?.categoriaId) {
+    // Filtrar por categoría: obtener IDs de productos de esa categoría
+    const productosIds = db
+      .select({ id: productos.id })
+      .from(productos)
+      .where(eq(productos.categoriaId, filtros.categoriaId))
+      .all()
+      .map((p) => p.id);
+
+    if (productosIds.length === 0) return [];
+    conds.push(inArray(movimientos.productoId, productosIds));
+  }
+
+  return db
     .select()
     .from(movimientos)
-    .where(and(eq(movimientos.tipo, 'salida'), gte(movimientos.fecha, desde), lte(movimientos.fecha, hasta)))
+    .where(and(...conds))
     .all();
 }
 
@@ -480,8 +520,13 @@ export function gananciaEnRango(rango: { desde: string; hasta: string }): number
   return redondear(salidas.reduce((acc, m) => acc + (m.gananciaTotal ?? 0), 0), 2);
 }
 
-export function reportePeriodo(rango: { desde: string; hasta: string }): ReportePeriodo {
-  const salidas = salidasEnRango(rango.desde, rango.hasta);
+export interface FiltroReporte {
+  productoId?: string;
+  categoriaId?: string;
+}
+
+export function reportePeriodo(rango: { desde: string; hasta: string }, filtros?: FiltroReporte): ReportePeriodo {
+  const salidas = salidasEnRango(rango.desde, rango.hasta, filtros);
 
   const porDia = new Map<string, DiaReporte>();
   const porProducto = new Map<string, ProductoReporte>();

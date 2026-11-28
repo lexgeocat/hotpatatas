@@ -1,5 +1,5 @@
 import { View, Alert, Platform } from 'react-native';
-import { Button, Card, SegmentedButtons, Text, TextInput } from 'react-native-paper';
+import { Button, Card, Chip, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 import { useMemo, useState } from 'react';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -11,7 +11,7 @@ import { Paleta } from '@/constants/tema';
 import { Esp, Radio, estilos, txt } from '@/constants/estilos';
 import { formatearBs, formatearNumero } from '@/utils/calculos';
 import { rangoPeriodo, rangoPersonalizado } from '@/utils/fechas';
-import { reportePeriodo, type ReportePeriodo } from '@/db/consultas';
+import { reportePeriodo, type ReportePeriodo, listarProductos, listarCategorias } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
 
 type Periodo = 'dia' | 'semana' | 'mes' | 'rango';
@@ -22,6 +22,8 @@ export default function Reportes() {
   const [periodo, setPeriodo] = useState<Periodo>('semana');
   const [rango, setRango] = useState({ desde: '', hasta: '' });
   const [orden, setOrden] = useState<Orden>('ganancia');
+  const [productoId, setProductoId] = useState<string | null>(null);
+  const [categoriaId, setCategoriaId] = useState<string | null>(null);
 
   const rangoCalculado = useMemo(() => {
     switch (periodo) {
@@ -32,10 +34,12 @@ export default function Reportes() {
     }
   }, [periodo, rango.desde, rango.hasta]);
 
+  const filtros = useMemo(() => ({ productoId: productoId ?? undefined, categoriaId: categoriaId ?? undefined }), [productoId, categoriaId]);
+
   const reporte: ReportePeriodo | null =
     periodo === 'rango' && (!rango.desde || !rango.hasta)
       ? null
-      : reportePeriodo(rangoCalculado);
+      : reportePeriodo(rangoCalculado, filtros);
 
   const barras: DatoBarra[] = reporte?.porDia.map((d) => ({
     etiqueta: d.etiqueta,
@@ -49,6 +53,10 @@ export default function Reportes() {
     if (orden === 'unidades') return arr.sort((a, b) => b.unidades - a.unidades);
     return arr.sort((a, b) => a.nombre.localeCompare(b.nombre));
   }, [reporte, orden]);
+
+  // Para filtros UI
+  const productosActivos = listarProductos();
+  const categorias = listarCategorias();
 
   const exportarPDF = async () => {
     if (!reporte) return;
@@ -100,6 +108,53 @@ export default function Reportes() {
           />
         </View>
       )}
+
+      {/* Filtros producto / categoría */}
+      <View style={{ marginBottom: Esp.lg }}>
+        <View style={{ flexDirection: 'row', gap: Esp.sm, flexWrap: 'wrap', marginBottom: Esp.sm }}>
+          <Chip
+            selected={categoriaId === null}
+            onPress={() => { setCategoriaId(null); setProductoId(null); }}
+            style={{ backgroundColor: categoriaId === null ? Paleta.terracota : Paleta.grisSuave }}
+            textStyle={{ color: categoriaId === null ? '#fff' : Paleta.tinta, fontSize: 12 }}>
+            Todas las categorías
+          </Chip>
+          {categorias.map((c) => (
+            <Chip
+              key={c.id}
+              selected={categoriaId === c.id}
+              onPress={() => { setCategoriaId(c.id); setProductoId(null); }}
+              style={{ backgroundColor: categoriaId === c.id ? c.color : Paleta.grisSuave }}
+              textStyle={{ color: categoriaId === c.id ? '#fff' : Paleta.tinta, fontSize: 12 }}>
+              {c.nombre}
+            </Chip>
+          ))}
+        </View>
+
+        {categoriaId && (
+          <View style={{ flexDirection: 'row', gap: Esp.sm, flexWrap: 'wrap' }}>
+            <Chip
+              selected={productoId === null}
+              onPress={() => setProductoId(null)}
+              style={{ backgroundColor: productoId === null ? Paleta.terracota : Paleta.grisSuave }}
+              textStyle={{ color: productoId === null ? '#fff' : Paleta.tinta, fontSize: 12 }}>
+              Todos los productos
+            </Chip>
+            {productosActivos
+              .filter((p) => p.categoriaId === categoriaId)
+              .map((p) => (
+                <Chip
+                  key={p.id}
+                  selected={productoId === p.id}
+                  onPress={() => setProductoId(p.id)}
+                  style={{ backgroundColor: productoId === p.id ? p.categoriaColor : Paleta.grisSuave }}
+                  textStyle={{ color: productoId === p.id ? '#fff' : Paleta.tinta, fontSize: 12 }}>
+                  {p.nombre.length > 16 ? `${p.nombre.slice(0, 16)}…` : p.nombre}
+                </Chip>
+              ))}
+          </View>
+        )}
+      </View>
 
       {reporte ? (
         <>

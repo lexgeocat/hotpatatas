@@ -1,5 +1,5 @@
 import { View, Alert, Pressable } from 'react-native';
-import { Button, Card, Text, TextInput } from 'react-native-paper';
+import { Button, Card, SegmentedButtons, Text, TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
@@ -10,6 +10,8 @@ import { formatearBs, formatearCosto, formatearNumero, parsearDecimal, salidaSup
 import { listarProductos, registrarMovimiento, obtenerProducto, costoDeProducto } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
 
+type TipoSalida = 'salida' | 'merma';
+
 export default function MovimientoSalida() {
   const { producto } = useLocalSearchParams<{ producto?: string }>();
   const notificarCambio = useDatos((s) => s.notificarCambio);
@@ -19,13 +21,14 @@ export default function MovimientoSalida() {
   const [cantidad, setCantidad] = useState('');
   const [nota, setNota] = useState('');
   const [fecha] = useState(() => new Date());
+  const [tipo, setTipo] = useState<TipoSalida>('salida');
 
   const seleccionado = productoId ? obtenerProducto(productoId) : null;
   const costoUnit = seleccionado ? costoDeProducto(seleccionado) : 0;
   const precioVenta = seleccionado?.precioVenta ?? null;
   const cant = parsearDecimal(cantidad);
   const costoTotal = cant > 0 ? cant * costoUnit : 0;
-  const valorTotal = cant > 0 && precioVenta != null ? cant * precioVenta : null;
+  const valorTotal = cant > 0 && precioVenta != null && tipo === 'salida' ? cant * precioVenta : null;
   const gananciaTotal = valorTotal != null ? valorTotal - costoTotal : null;
   const excede = !!seleccionado && cant > 0 && salidaSuperaStock(seleccionado.stockActual, cant);
 
@@ -33,7 +36,7 @@ export default function MovimientoSalida() {
     if (!productoId) return Alert.alert('Falta producto', 'Elegí un producto');
     if (!(cant > 0)) return Alert.alert('Cantidad inválida', 'Debe ser mayor que 0');
     if (excede) return Alert.alert('Stock insuficiente', `Solo hay ${formatearNumero(seleccionado!.stockActual)} ${seleccionado!.unidadVenta}.`);
-    const r = registrarMovimiento({ productoId, tipo: 'salida', cantidad: cant, fecha, nota: nota.trim() || null });
+    const r = registrarMovimiento({ productoId, tipo, cantidad: cant, fecha, nota: nota.trim() || null });
     if (r.ok) {
       notificarCambio();
       router.back();
@@ -43,7 +46,7 @@ export default function MovimientoSalida() {
   return (
     <Pantalla
       titulo="Nueva salida"
-      subtitulo="Descontar stock por consumo o venta"
+      subtitulo={tipo === 'salida' ? 'Descontar stock por consumo' : 'Registrar merma / pérdida'}
       accion={<BotonAtras onPress={() => router.back()} />}>
       {/* Producto */}
       <Text style={[txt.etiqueta(), { marginBottom: Esp.sm }]}>Producto</Text>
@@ -78,6 +81,24 @@ export default function MovimientoSalida() {
 
       {seleccionado && (
         <>
+          {/* Tipo: Uso normal / Merma */}
+          <View style={{ marginBottom: Esp.lg }}>
+            <Text style={[txt.etiqueta(), { marginBottom: Esp.sm }]}>Tipo de movimiento</Text>
+            <SegmentedButtons
+              value={tipo}
+              onValueChange={(v) => setTipo(v as TipoSalida)}
+              buttons={[
+                { value: 'salida', label: 'Uso normal' },
+                { value: 'merma', label: 'Merma / pérdida' },
+              ]}
+            />
+            <Text style={txt.secundario()}>
+              {tipo === 'salida'
+                ? 'Descuenta stock y genera margen si hay tarifa interna definida.'
+                : 'Descuenta stock pero NO genera margen (rotura, caducidad, error).'}
+            </Text>
+          </View>
+
           <View style={{ flexDirection: 'row', gap: Esp.md, marginBottom: Esp.lg }}>
             <View style={{ flex: 1 }}>
               <Text style={[txt.etiqueta(), { marginBottom: Esp.sm }]}>
@@ -112,20 +133,24 @@ export default function MovimientoSalida() {
           <View style={[
             estilos.tarjetaPlana,
             {
-              backgroundColor: excede ? Paleta.rojoSuave : Paleta.terracotaSuave,
+              backgroundColor: excede ? Paleta.rojoSuave : (tipo === 'merma' ? Paleta.amarilloSuave : Paleta.terracotaSuave),
               marginBottom: Esp.lg,
             },
           ]}>
             <View style={estilos.filaEntre}>
-              <Text style={[txt.secundario(), { color: excede ? Paleta.rojo : Paleta.tintaSecundaria }]}>
+              <Text style={[txt.secundario(), { color: excede ? Paleta.rojo : (tipo === 'merma' ? Paleta.amarilloOscuro : Paleta.tintaSecundaria) }]}>
                 Stock: {formatearNumero(seleccionado.stockActual)} · Costo/u: {formatearCosto(costoUnit)}
               </Text>
-              {precioVenta != null ? (
+              {tipo === 'salida' && precioVenta != null ? (
                 <Text style={[txt.cuerpo(), { fontWeight: '700', color: (gananciaTotal ?? 0) >= 0 ? Paleta.verde : Paleta.rojo }]}>
                   {gananciaTotal != null ? `${gananciaTotal >= 0 ? '+' : ''}${formatearBs(gananciaTotal)}` : '—'}
                 </Text>
+              ) : tipo === 'merma' ? (
+                <Text style={[txt.cuerpo(), { fontWeight: '700', color: Paleta.rojo }]}>
+                  Costo perdido: {formatearBs(costoTotal)}
+                </Text>
               ) : (
-                <Text style={[txt.caption(), { color: Paleta.anbar }]}>Venta a definir</Text>
+                <Text style={[txt.caption(), { color: Paleta.anbar }]}>Tarifa interna a definir</Text>
               )}
             </View>
           </View>
@@ -149,7 +174,7 @@ export default function MovimientoSalida() {
             onPress={guardar}
             disabled={!(cant > 0) || excede}
             contentStyle={{ borderRadius: Radio.md, height: 52 }}>
-            Registrar salida
+            {tipo === 'salida' ? 'Registrar salida' : 'Registrar merma'}
           </Button>
         </>
       )}
