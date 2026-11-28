@@ -3,18 +3,28 @@ import { Button, Card, Chip, SegmentedButtons, Text, TextInput } from 'react-nat
 import { useMemo, useState } from 'react';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as XLSX from 'xlsx';
+import { File, Paths } from 'expo-file-system';
 
 import { Pantalla, EstadoVacio } from '@/components/pantalla';
 import { StatKpi } from '@/components/stat-kpi';
 import { BarrasSimples, type DatoBarra } from '@/components/barras-simples';
 import { Paleta } from '@/constants/tema';
 import { Esp, Radio, estilos, txt } from '@/constants/estilos';
-import { formatearBs, formatearNumero } from '@/utils/calculos';
-import { rangoPeriodo, rangoPersonalizado } from '@/utils/fechas';
-import { reportePeriodo, type ReportePeriodo, listarProductos, listarCategorias } from '@/db/consultas';
+import { formatearBs, formatearNumero, formatearPct } from '@/utils/calculos';
+import { rangoPeriodo, rangoPersonalizado, type TipoPeriodoRapido } from '@/utils/fechas';
+import {
+  reportePeriodo,
+  reportePeriodoComparado,
+  reportePorCategoria,
+  type ReportePeriodo,
+  type CategoriaReporte,
+  listarProductos,
+  listarCategorias,
+} from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
 
-type Periodo = 'dia' | 'semana' | 'mes' | 'rango';
+type Periodo = 'dia' | 'semana' | 'mes' | 'año' | 'rango';
 type Orden = 'ganancia' | 'unidades' | 'nombre';
 
 export default function Reportes() {
@@ -24,12 +34,15 @@ export default function Reportes() {
   const [orden, setOrden] = useState<Orden>('ganancia');
   const [productoId, setProductoId] = useState<string | null>(null);
   const [categoriaId, setCategoriaId] = useState<string | null>(null);
+  const [verComparativo, setVerComparativo] = useState(false);
+  const [verCategorias, setVerCategorias] = useState(false);
 
   const rangoCalculado = useMemo(() => {
     switch (periodo) {
       case 'dia': return rangoPeriodo('dia');
       case 'semana': return rangoPeriodo('semana');
       case 'mes': return rangoPeriodo('mes');
+      case 'año': return rangoPeriodo('año');
       default: return rangoPersonalizado(rango.desde, rango.hasta);
     }
   }, [periodo, rango.desde, rango.hasta]);
@@ -40,6 +53,19 @@ export default function Reportes() {
     periodo === 'rango' && (!rango.desde || !rango.hasta)
       ? null
       : reportePeriodo(rangoCalculado, filtros);
+
+  // Comparativo vs periodo anterior
+  const comparativo = useMemo(() => {
+    if (!reporte || periodo === 'rango') return null;
+    const tipo = periodo as TipoPeriodoRapido;
+    return reportePeriodoComparado(rangoCalculado, tipo, filtros);
+  }, [reporte, periodo, rangoCalculado, filtros]);
+
+  // Desglose por categoría
+  const porCategoria = useMemo(() => {
+    if (!reporte) return [];
+    return reportePorCategoria(rangoCalculado);
+  }, [reporte, rangoCalculado]);
 
   const barras: DatoBarra[] = reporte?.porDia.map((d) => ({
     etiqueta: d.etiqueta,
@@ -65,11 +91,63 @@ export default function Reportes() {
       return;
     }
     try {
-      const html = generarHTML(reporte, periodo);
+      const html = generarHTML(reporte, periodo, comparativo, porCategoria);
       const { uri } = await Print.printToFileAsync({ html });
       await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Reporte PDF' });
     } catch {
       Alert.alert('Error', 'No se pudo generar el PDF');
+    }
+  };
+
+  const exportarExcel = async () => {
+    if (!reporte) return;
+    try {
+      const wb = XLSX.utils.book_new();
+
+      // Hoja 1: Resumen KPIs
+      const kpiData = [
+        ['Concepto', 'Actual', comparativo ? 'Anterior' : '', comparativo ? 'Var. %' : ''],
+        ['Ventas', formatearBs(reporte.kpi.ventas), comparativo ? formatearBs(comparativo.anterior.kpi.ventas) : '', comparativo ? `${comparativo.diff.ventasPct >= 0 ? '+' : ''}${formatearPct(comparativo.diff.ventasPct / 100)}` : ''],
+        ['Costo', formatearBs(reporte.kpi.costo), comparativo ? formatearBs(comparativo.anterior.kpi.costo) : '', comparativo ? `${comparativo.diff.costoPct >= 0 ? '+' : ''}${formatearPct(comparativo.diff.costoPct / 100)}` : ''],
+        ['Ganancia', formatearBs(reporte.kpi.ganancia), comparativo ? formatearBs(comparativo.anterior.kpi.ganancia) : '', comparativo ? `${comparativo.diff.gananciaPct >= 0 ? '+' : ''}${formatearPct(comparativo.diff.gananciaPct / 100)}` : ''],
+        ['Unidades', formatearNumero(reporte.kpi.unidades), comparativo ? formatearNumero(comparativo.anterior.kpi.unidades) : '', comparativo ? `${comparativo.diff.unidadesPct >= 0 ? '+' : ''}${formatearPct(comparativo.diff.unidadesPct / 100)}` : ''],
+      ];
+      const wsKpi = XLSX.utils.aoa_to_sheet(kpiData);
+      XLSX.utils.book_append_sheet(wb, wsKpi, 'Resumen');
+
+      // Hoja 2: Por producto
+      const prodData = [
+        ['Producto', 'Unidades', 'Costo', 'Ventas', 'Ganancia'],
+        ...productos.map(p => [p.nombre, formatearNumero(p.unidades), formatearBs(p.costo), formatearBs(p.ventas), formatearBs(p.ganancia)]),
+      ];
+      const wsProd = XLSX.utils.aoa_to_sheet(prodData);
+      XLSX.utils.book_append_sheet(wb, wsProd, 'Por Producto');
+
+      // Hoja 3: Por categoría
+      if (porCategoria.length > 0) {
+        const catData = [
+          ['Categoría', 'Unidades', 'Costo', 'Ventas', 'Ganancia'],
+          ...porCategoria.map(c => [c.nombre, formatearNumero(c.unidades), formatearBs(c.costo), formatearBs(c.ventas), formatearBs(c.ganancia)]),
+        ];
+        const wsCat = XLSX.utils.aoa_to_sheet(catData);
+        XLSX.utils.book_append_sheet(wb, wsCat, 'Por Categoría');
+      }
+
+      // Hoja 4: Por día
+      const diaData = [
+        ['Fecha', 'Unidades', 'Costo', 'Ventas', 'Ganancia'],
+        ...reporte.porDia.map(d => [d.fecha, formatearNumero(d.unidades), formatearBs(d.costo), formatearBs(d.ventas), formatearBs(d.ganancia)]),
+      ];
+      const wsDia = XLSX.utils.aoa_to_sheet(diaData);
+      XLSX.utils.book_append_sheet(wb, wsDia, 'Por Día');
+
+      const nombre = `reporte-${periodo}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const archivo = new File(Paths.document, nombre);
+      const buffer = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+      await archivo.write(buffer);
+      await Sharing.shareAsync(archivo.uri, { mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', dialogTitle: 'Reporte Excel' });
+    } catch {
+      Alert.alert('Error', 'No se pudo generar el Excel');
     }
   };
 
@@ -83,6 +161,7 @@ export default function Reportes() {
           { value: 'dia', label: 'Hoy' },
           { value: 'semana', label: 'Semana' },
           { value: 'mes', label: 'Mes' },
+          { value: 'año', label: 'Año' },
           { value: 'rango', label: 'Rango' },
         ]}
         style={{ marginBottom: Esp.md }}
@@ -158,7 +237,25 @@ export default function Reportes() {
 
       {reporte ? (
         <>
-          {/* KPIs */}
+          {/* Toggles vista adicional */}
+          <View style={{ flexDirection: 'row', gap: Esp.sm, marginBottom: Esp.lg }}>
+            <Button
+              mode={verComparativo ? 'contained' : 'outlined'}
+              onPress={() => setVerComparativo(!verComparativo)}
+              style={{ flex: 1 }}
+              contentStyle={{ borderRadius: Radio.md }}>
+              📊 Comparativo
+            </Button>
+            <Button
+              mode={verCategorias ? 'contained' : 'outlined'}
+              onPress={() => setVerCategorias(!verCategorias)}
+              style={{ flex: 1 }}
+              contentStyle={{ borderRadius: Radio.md }}>
+              📁 Por categoría
+            </Button>
+          </View>
+
+          {/* KPIs principales */}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Esp.md, marginBottom: Esp.lg }}>
             <StatKpi etiqueta="Ventas" valor={formatearBs(reporte.kpi.ventas)} />
             <StatKpi
@@ -169,6 +266,39 @@ export default function Reportes() {
             />
           </View>
 
+          {/* Comparativo vs periodo anterior */}
+          {verComparativo && comparativo && (
+            <Card style={[estilos.tarjeta, { marginBottom: Esp.lg }]}>
+              <Text style={txt.seccion()}>📈 Comparativo vs periodo anterior</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Esp.md, marginTop: Esp.md }}>
+                <StatKpiCompacto
+                  etiqueta="Ventas"
+                  actual={formatearBs(reporte.kpi.ventas)}
+                  anterior={formatearBs(comparativo.anterior.kpi.ventas)}
+                  diff={comparativo.diff.ventasPct}
+                />
+                <StatKpiCompacto
+                  etiqueta="Costo"
+                  actual={formatearBs(reporte.kpi.costo)}
+                  anterior={formatearBs(comparativo.anterior.kpi.costo)}
+                  diff={comparativo.diff.costoPct}
+                />
+                <StatKpiCompacto
+                  etiqueta="Ganancia"
+                  actual={formatearBs(reporte.kpi.ganancia)}
+                  anterior={formatearBs(comparativo.anterior.kpi.ganancia)}
+                  diff={comparativo.diff.gananciaPct}
+                />
+                <StatKpiCompacto
+                  etiqueta="Unidades"
+                  actual={formatearNumero(reporte.kpi.unidades)}
+                  anterior={formatearNumero(comparativo.anterior.kpi.unidades)}
+                  diff={comparativo.diff.unidadesPct}
+                />
+              </View>
+            </Card>
+          )}
+
           {/* Gráfico */}
           <Card style={[estilos.tarjeta, { marginBottom: Esp.lg }]}>
             <View style={estilos.filaEntre}>
@@ -177,6 +307,37 @@ export default function Reportes() {
             </View>
             <BarrasSimples datos={barras} altura={120} />
           </Card>
+
+          {/* Desglose por categoría */}
+          {verCategorias && porCategoria.length > 0 && (
+            <Card style={[estilos.tarjeta, { marginBottom: Esp.lg }]}>
+              <Text style={txt.seccion()}>📁 Desglose por categoría</Text>
+              <View style={{ gap: Esp.sm, marginTop: Esp.md }}>
+                {porCategoria.map((c, i) => (
+                  <View
+                    key={c.nombre}
+                    style={{
+                      flexDirection: 'row',
+                      padding: Esp.md,
+                      backgroundColor: i % 2 ? Paleta.grisSuave : Paleta.superficie,
+                      borderLeftWidth: 4,
+                      borderLeftColor: c.color,
+                    }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[txt.cuerpo(), { fontSize: 13, fontWeight: '600' }]}>{c.nombre}</Text>
+                      <Text style={txt.caption()}>{formatearNumero(c.unidades)} u · {formatearBs(c.ventas)} ventas</Text>
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={[txt.cuerpo(), { fontWeight: '700', color: c.ganancia >= 0 ? Paleta.verde : Paleta.rojo }]}>
+                        {c.ganancia >= 0 ? '+' : ''}{formatearBs(c.ganancia)}
+                      </Text>
+                      <Text style={txt.caption()}>Costo: {formatearBs(c.costo)}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </Card>
+          )}
 
           {/* Tabla por producto */}
           <View style={estilos.filaEntre}>
@@ -228,14 +389,25 @@ export default function Reportes() {
             {productos.length === 0 && <EstadoVacio icono="📊" titulo="Sin datos en este periodo" />}
           </Card>
 
-          <Button
-            mode="outlined"
-            icon="file-pdf-box"
-            onPress={exportarPDF}
-            style={{ marginTop: Esp.lg }}
-            contentStyle={{ borderRadius: Radio.md, height: 48 }}>
-            Exportar PDF
-          </Button>
+          {/* Botones exportar */}
+          <View style={{ flexDirection: 'row', gap: Esp.md, marginTop: Esp.lg }}>
+            <Button
+              mode="outlined"
+              icon="file-pdf-box"
+              onPress={exportarPDF}
+              style={{ flex: 1 }}
+              contentStyle={{ borderRadius: Radio.md, height: 48 }}>
+              Exportar PDF
+            </Button>
+            <Button
+              mode="contained"
+              icon="file-excel"
+              onPress={exportarExcel}
+              style={{ flex: 1 }}
+              contentStyle={{ borderRadius: Radio.md, height: 48 }}>
+              Exportar Excel
+            </Button>
+          </View>
         </>
       ) : (
         <EstadoVacio icono="📅" titulo="Elegí un periodo" detalle="Ingresá un rango válido para ver el reporte" />
@@ -244,9 +416,24 @@ export default function Reportes() {
   );
 }
 
-function generarHTML(rep: ReportePeriodo, periodo: Periodo): string {
-  const titulo = `Reporte ${periodo === 'dia' ? 'diario' : periodo === 'semana' ? 'semanal' : periodo === 'mes' ? 'mensual' : 'personalizado'}`;
-  const filas = rep.porProducto
+function StatKpiCompacto({ etiqueta, actual, anterior, diff }: { etiqueta: string; actual: string; anterior: string; diff: number }) {
+  const color = diff >= 0 ? Paleta.verde : Paleta.rojo;
+  return (
+    <View style={[estilos.tarjetaPlana, { flex: 1, minWidth: 120, padding: Esp.md }]}>
+      <Text style={[txt.etiqueta(), { color: Paleta.tintaSecundaria }]}>{etiqueta}</Text>
+      <Text style={[txt.valor(), { color: Paleta.tinta }]}>{actual}</Text>
+      <Text style={txt.caption()}>Ant: {anterior}</Text>
+      <Text style={{ ...txt.caption(), color, fontWeight: '700', marginTop: 2 }}>
+        {diff >= 0 ? '▲' : '▼'} {Math.abs(diff).toFixed(1)}%
+      </Text>
+    </View>
+  );
+}
+
+function generarHTML(rep: ReportePeriodo, periodo: Periodo, comparativo: ReturnType<typeof reportePeriodoComparado> | null, porCategoria: CategoriaReporte[]): string {
+  const titulo = `Reporte ${periodo === 'dia' ? 'diario' : periodo === 'semana' ? 'semanal' : periodo === 'mes' ? 'mensual' : periodo === 'año' ? 'anual' : 'personalizado'}`;
+
+  const filasProd = rep.porProducto
     .sort((a, b) => b.ganancia - a.ganancia)
     .map((p) => `
       <tr style="border-bottom:1px solid #E7DFD4;">
@@ -258,9 +445,53 @@ function generarHTML(rep: ReportePeriodo, periodo: Periodo): string {
       </tr>`)
     .join('');
 
+  const filasCat = porCategoria.length > 0 ? porCategoria
+    .map((c) => `
+      <tr style="border-bottom:1px solid #E7DFD4;">
+        <td style="padding:8px;text-align:left;">${c.nombre}</td>
+        <td style="padding:8px;text-align:right;">${formatearNumero(c.unidades)}</td>
+        <td style="padding:8px;text-align:right;">${formatearBs(c.costo)}</td>
+        <td style="padding:8px;text-align:right;">${formatearBs(c.ventas)}</td>
+        <td style="padding:8px;text-align:right;color:${c.ganancia >= 0 ? '#2E7D32' : '#C62828'};font-weight:600;">${c.ganancia >= 0 ? '+' : ''}${formatearBs(c.ganancia)}</td>
+      </tr>`)
+    .join('') : '';
+
+  const comparativoHtml = comparativo ? `
+    <h2 style="color:#C4552D;margin-top:24px;">Comparativo vs periodo anterior</h2>
+    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px">
+      <thead><tr style="background:#EFEDEA;">
+        <th style="padding:8px;text-align:left;">KPI</th>
+        <th class="num" style="padding:8px;">Actual</th>
+        <th class="num" style="padding:8px;">Anterior</th>
+        <th class="num" style="padding:8px;">Var. %</th>
+      </tr></thead>
+      <tbody>
+        <tr><td style="padding:8px;">Ventas</td><td class="num" style="padding:8px;">${formatearBs(rep.kpi.ventas)}</td><td class="num" style="padding:8px;">${formatearBs(comparativo.anterior.kpi.ventas)}</td><td class="num" style="padding:8px;color:${comparativo.diff.ventasPct >= 0 ? '#2E7D32' : '#C62828'}">${comparativo.diff.ventasPct >= 0 ? '+' : ''}${comparativo.diff.ventasPct.toFixed(1)}%</td></tr>
+        <tr><td style="padding:8px;">Costo</td><td class="num" style="padding:8px;">${formatearBs(rep.kpi.costo)}</td><td class="num" style="padding:8px;">${formatearBs(comparativo.anterior.kpi.costo)}</td><td class="num" style="padding:8px;color:${comparativo.diff.costoPct >= 0 ? '#2E7D32' : '#C62828'}">${comparativo.diff.costoPct >= 0 ? '+' : ''}${comparativo.diff.costoPct.toFixed(1)}%</td></tr>
+        <tr><td style="padding:8px;">Ganancia</td><td class="num" style="padding:8px;">${formatearBs(rep.kpi.ganancia)}</td><td class="num" style="padding:8px;">${formatearBs(comparativo.anterior.kpi.ganancia)}</td><td class="num" style="padding:8px;color:${comparativo.diff.gananciaPct >= 0 ? '#2E7D32' : '#C62828'}">${comparativo.diff.gananciaPct >= 0 ? '+' : ''}${comparativo.diff.gananciaPct.toFixed(1)}%</td></tr>
+        <tr><td style="padding:8px;">Unidades</td><td class="num" style="padding:8px;">${formatearNumero(rep.kpi.unidades)}</td><td class="num" style="padding:8px;">${formatearNumero(comparativo.anterior.kpi.unidades)}</td><td class="num" style="padding:8px;color:${comparativo.diff.unidadesPct >= 0 ? '#2E7D32' : '#C62828'}">${comparativo.diff.unidadesPct >= 0 ? '+' : ''}${comparativo.diff.unidadesPct.toFixed(1)}%</td></tr>
+      </tbody>
+    </table>
+  ` : '';
+
+  const categoriasHtml = porCategoria.length > 0 ? `
+    <h2 style="color:#C4552D;margin-top:24px;">Desglose por categoría</h2>
+    <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:12px">
+      <thead><tr style="background:#EFEDEA;">
+        <th style="padding:8px;text-align:left;">Categoría</th>
+        <th class="num" style="padding:8px;">Unidades</th>
+        <th class="num" style="padding:8px;">Costo</th>
+        <th class="num" style="padding:8px;">Ventas</th>
+        <th class="num" style="padding:8px;">Ganancia</th>
+      </tr></thead>
+      <tbody>${filasCat}</tbody>
+    </table>
+  ` : '';
+
   return `<!DOCTYPE html><html><head><meta charset="utf-8" /><style>
     body{font-family:system-ui,sans-serif;margin:24px;color:#26221E}
     h1{color:#C4552D;margin-bottom:4px}
+    h2{color:#C4552D;margin-top:24px;margin-bottom:8px}
     .meta{color:#736A60;margin-bottom:16px;font-size:13px}
     table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12px}
     th{background:#EFEDEA;color:#736A60;text-transform:uppercase;font-size:10px;letter-spacing:.5px;padding:8px;text-align:left}
@@ -278,6 +509,8 @@ function generarHTML(rep: ReportePeriodo, periodo: Periodo): string {
       <div class="kpi"><div class="label">Ganancia</div><div class="val" style="color:${rep.kpi.ganancia >= 0 ? '#2E7D32' : '#C62828'}">${rep.kpi.ganancia >= 0 ? '+' : ''}${formatearBs(rep.kpi.ganancia)}</div></div>
       <div class="kpi"><div class="label">Unidades</div><div class="val">${formatearNumero(rep.kpi.unidades)}</div></div>
     </div>
-    <table><thead><tr><th>Producto</th><th class="num">Unid.</th><th class="num">Costo</th><th class="num">Ventas</th><th class="num">Ganancia</th></tr></thead><tbody>${filas}</tbody></table>
+    <table><thead><tr><th>Producto</th><th class="num">Unid.</th><th class="num">Costo</th><th class="num">Ventas</th><th class="num">Ganancia</th></tr></thead><tbody>${filasProd}</tbody></table>
+    ${comparativoHtml}
+    ${categoriasHtml}
   </body></html>`;
 }

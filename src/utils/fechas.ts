@@ -3,11 +3,14 @@ import {
   endOfDay,
   endOfMonth,
   endOfWeek,
+  endOfYear,
   format,
   parseISO,
   startOfDay,
   startOfMonth,
   startOfWeek,
+  startOfYear,
+  subDays,
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 
@@ -41,7 +44,7 @@ function normalizar(fecha: Date | null | undefined): Date {
   return fecha;
 }
 
-export type TipoPeriodoRapido = 'dia' | 'semana' | 'mes';
+export type TipoPeriodoRapido = 'dia' | 'semana' | 'mes' | 'año';
 
 /** Rango completo (inclusive) para un periodo rápido anclado a `fecha`. */
 export function rangoPeriodo(tipo: TipoPeriodoRapido, fecha?: Date): RangoFechas {
@@ -58,6 +61,11 @@ export function rangoPeriodo(tipo: TipoPeriodoRapido, fecha?: Date): RangoFechas
       return {
         desde: format(startOfMonth(base), FORMATO_GUARDADO),
         hasta: format(endOfMonth(base), FORMATO_GUARDADO),
+      };
+    case 'año':
+      return {
+        desde: format(startOfYear(base), FORMATO_GUARDADO),
+        hasta: format(endOfYear(base), FORMATO_GUARDADO),
       };
     default:
       return { desde: format(startOfDay(base), FORMATO_GUARDADO), hasta: format(endOfDay(base), FORMATO_GUARDADO) };
@@ -109,4 +117,39 @@ export function fechaRelativa(fechaGuardada: string): string {
   } catch {
     return fechaGuardada;
   }
+}
+
+/** Calcula el rango del periodo anterior del mismo tipo y duración. */
+export function rangoPeriodoAnterior(tipo: TipoPeriodoRapido, fecha?: Date): RangoFechas {
+  const base = normalizar(fecha);
+  let inicio: Date;
+  let fin: Date;
+
+  switch (tipo) {
+    case 'dia':
+      inicio = subDays(startOfDay(base), 1);
+      fin = endOfDay(subDays(base, 1));
+      break;
+    case 'semana':
+      inicio = subDays(startOfWeek(base, { weekStartsOn: 1 }), 7);
+      fin = endOfWeek(subDays(base, 7), { weekStartsOn: 1 });
+      break;
+    case 'mes':
+      inicio = subDays(startOfMonth(base), 1); // primer día del mes anterior
+      // necesito calcular correctamente: ir al primer día del mes anterior
+      const primerDiaMesActual = startOfMonth(base);
+      const primerDiaMesAnterior = subDays(primerDiaMesActual, 1);
+      inicio = startOfMonth(primerDiaMesAnterior);
+      fin = endOfMonth(primerDiaMesAnterior);
+      break;
+    case 'año':
+      inicio = startOfYear(subDays(base, 1)); // 1 enero del año anterior
+      fin = endOfYear(subDays(base, 1));
+      break;
+    default:
+      inicio = subDays(startOfDay(base), 1);
+      fin = endOfDay(subDays(base, 1));
+  }
+
+  return { desde: format(inicio, FORMATO_GUARDADO), hasta: format(fin, FORMATO_GUARDADO) };
 }

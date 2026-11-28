@@ -1,7 +1,7 @@
 import { addDays, endOfDay, format, parseISO, startOfDay, subDays } from 'date-fns';
 import { and, asc, desc, eq, gte, inArray, like, lte, or, sql, type SQL } from 'drizzle-orm';
 
-import { claveDia, formatearFechaGuardable, rangoPeriodo } from '@/utils/fechas';
+import { claveDia, formatearFechaGuardable, rangoPeriodo, rangoPeriodoAnterior } from '@/utils/fechas';
 import {
   calcularMargen,
   costoUnitario,
@@ -488,6 +488,35 @@ export interface ReportePeriodo {
   porProducto: ProductoReporte[];
 }
 
+export interface CategoriaReporte {
+  nombre: string;
+  color: string;
+  unidades: number;
+  costo: number;
+  ventas: number;
+  ganancia: number;
+}
+
+/** Desglose por categoría para un rango de fechas. */
+export function reportePorCategoria(rango: { desde: string; hasta: string }): CategoriaReporte[] {
+  const salidas = salidasEnRango(rango.desde, rango.hasta);
+  const porCat = new Map<string, CategoriaReporte>();
+
+  for (const m of salidas) {
+    const prod = obtenerProducto(m.productoId);
+    const catNombre = prod?.categoriaNombre ?? 'Sin categoría';
+    const catColor = prod?.categoriaColor ?? '#8A8178';
+    const cat = porCat.get(catNombre) ?? { nombre: catNombre, color: catColor, unidades: 0, costo: 0, ventas: 0, ganancia: 0 };
+    cat.unidades = redondear(cat.unidades + m.cantidad, 2);
+    cat.costo = redondear(cat.costo + (m.costoTotal ?? 0), 2);
+    cat.ventas = redondear(cat.ventas + (m.valorTotal ?? 0), 2);
+    cat.ganancia = redondear(cat.ganancia + (m.gananciaTotal ?? 0), 2);
+    porCat.set(catNombre, cat);
+  }
+
+  return [...porCat.values()].sort((a, b) => b.ganancia - a.ganancia);
+}
+
 function salidasEnRango(desde: string, hasta: string, filtros?: { productoId?: string; categoriaId?: string }): Movimiento[] {
   const db = obtenerDb();
   const conds = [eq(movimientos.tipo, 'salida'), gte(movimientos.fecha, desde), lte(movimientos.fecha, hasta)];
@@ -584,6 +613,41 @@ export function reportePeriodo(rango: { desde: string; hasta: string }, filtros?
     porDia: porDiaOrdenado,
     porProducto: [...porProducto.values()].sort((a, b) => b.ganancia - a.ganancia),
   };
+}
+
+/** Comparativo: reporte del periodo actual vs anterior (mismo tipo/duración). */
+export interface ReporteComparativo {
+  actual: ReportePeriodo;
+  anterior: ReportePeriodo;
+  diff: {
+    ventas: number;
+    costo: number;
+    ganancia: number;
+    unidades: number;
+    ventasPct: number;
+    costoPct: number;
+    gananciaPct: number;
+    unidadesPct: number;
+  };
+}
+
+export function reportePeriodoComparado(rangoActual: { desde: string; hasta: string }, tipo: 'dia' | 'semana' | 'mes' | 'año', filtros?: FiltroReporte): ReporteComparativo {
+  const actual = reportePeriodo(rangoActual, filtros);
+  const anteriorRango = rangoPeriodoAnterior(tipo, parseISO(rangoActual.desde));
+  const anterior = reportePeriodo(anteriorRango, filtros);
+
+  const diff = {
+    ventas: redondear(actual.kpi.ventas - anterior.kpi.ventas, 2),
+    costo: redondear(actual.kpi.costo - anterior.kpi.costo, 2),
+    ganancia: redondear(actual.kpi.ganancia - anterior.kpi.ganancia, 2),
+    unidades: redondear(actual.kpi.unidades - anterior.kpi.unidades, 2),
+    ventasPct: anterior.kpi.ventas !== 0 ? redondear(((actual.kpi.ventas - anterior.kpi.ventas) / anterior.kpi.ventas) * 100, 1) : 0,
+    costoPct: anterior.kpi.costo !== 0 ? redondear(((actual.kpi.costo - anterior.kpi.costo) / anterior.kpi.costo) * 100, 1) : 0,
+    gananciaPct: anterior.kpi.ganancia !== 0 ? redondear(((actual.kpi.ganancia - anterior.kpi.ganancia) / anterior.kpi.ganancia) * 100, 1) : 0,
+    unidadesPct: anterior.kpi.unidades !== 0 ? redondear(((actual.kpi.unidades - anterior.kpi.unidades) / anterior.kpi.unidades) * 100, 1) : 0,
+  };
+
+  return { actual, anterior, diff };
 }
 
 /** Ganancia de los últimos N días (con días vacíos a 0), para el dashboard. */
