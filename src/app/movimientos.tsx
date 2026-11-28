@@ -1,5 +1,5 @@
 import { ScrollView, View } from 'react-native';
-import { Chip, FAB, SegmentedButtons, Text } from 'react-native-paper';
+import { Chip, SegmentedButtons, Text } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMemo, useState } from 'react';
@@ -11,6 +11,7 @@ import { formatearBs, formatearNumero } from '@/utils/calculos';
 import { fechaRelativa } from '@/utils/fechas';
 import { listarMovimientos, listarProductos } from '@/db/consultas';
 import { useDatos } from '@/store/use-datos';
+import { GlassFAB } from '@/components/GlassView';
 
 type TipoFiltro = 'todos' | 'entrada' | 'salida' | 'merma';
 
@@ -51,21 +52,23 @@ export default function Movimientos() {
         flexDirection: 'row',
         gap: Esp.md,
       }}>
-      <FAB
+      <GlassFAB
         icon="arrow-down"
         label="Entrada"
         onPress={() => router.push('/movimiento/entrada' as any)}
-        style={{ flex: 1, backgroundColor: Paleta.verde }}
-        color="#fff"
-        uppercase={false}
+        style={{ flex: 1 }}
+        tintColor={Paleta.verde}
+        intensity="regular"
+        accessibilityLabel="Registrar entrada"
       />
-      <FAB
+      <GlassFAB
         icon="arrow-up"
         label="Salida"
         onPress={() => router.push('/movimiento/salida' as any)}
-        style={{ flex: 1, backgroundColor: Paleta.terracota }}
-        color="#fff"
-        uppercase={false}
+        style={{ flex: 1 }}
+        tintColor={Paleta.terracota}
+        intensity="regular"
+        accessibilityLabel="Registrar salida"
       />
     </View>
   ) : null;

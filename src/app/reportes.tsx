@@ -1,6 +1,6 @@
-import { View, Alert, Platform, Animated } from 'react-native';
+import { View, Alert, Platform, Animated, Modal } from 'react-native';
 import { Button, Card, Chip, SegmentedButtons, Text, TextInput } from 'react-native-paper';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as XLSX from 'xlsx';
@@ -38,6 +38,8 @@ export default function Reportes() {
   const [categoriaId, setCategoriaId] = useState<string | null>(null);
   const [verComparativo, setVerComparativo] = useState(false);
   const [verCategorias, setVerCategorias] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [pickerField, setPickerField] = useState<'desde' | 'hasta' | null>(null);
 
   // Press scale para botones de exportar usando hook
   const { onPressIn: onPDFPressIn, onPressOut: onPDFPressOut, estiloAnimado: btnPDFStyle } = usePressScale(0.96);
@@ -175,24 +177,61 @@ export default function Reportes() {
 
       {periodo === 'rango' && (
         <View style={{ flexDirection: 'row', gap: Esp.md, marginBottom: Esp.md }}>
-          <TextInput
+          <Button
             mode="outlined"
-            label="Desde"
-            placeholder="YYYY-MM-DD"
-            value={rango.desde}
-            onChangeText={(v) => setRango((p) => ({ ...p, desde: v }))}
-            style={{ flex: 1, backgroundColor: Paleta.superficie }}
-          />
-          <TextInput
+            onPress={() => { setPickerField('desde'); setShowDatePicker(true); }}
+            style={{ flex: 1 }}
+            contentStyle={{ borderRadius: Radio.md }}>
+            <SFIcon nombre="calendar" tamaño={18} color={Paleta.terracota} peso="bold" />
+            <Text style={{ marginLeft: Esp.xs }}>Desde: {rango.desde || 'Seleccionar'}</Text>
+          </Button>
+          <Button
             mode="outlined"
-            label="Hasta"
-            placeholder="YYYY-MM-DD"
-            value={rango.hasta}
-            onChangeText={(v) => setRango((p) => ({ ...p, hasta: v }))}
-            style={{ flex: 1, backgroundColor: Paleta.superficie }}
-          />
+            onPress={() => { setPickerField('hasta'); setShowDatePicker(true); }}
+            style={{ flex: 1 }}
+            contentStyle={{ borderRadius: Radio.md }}>
+            <SFIcon nombre="calendar" tamaño={18} color={Paleta.terracota} peso="bold" />
+            <Text style={{ marginLeft: Esp.xs }}>Hasta: {rango.hasta || 'Seleccionar'}</Text>
+          </Button>
         </View>
       )}
+
+      {/* Modal para selector de fecha (nativo) */}
+      <Modal
+        visible={showDatePicker}
+        transparent={false}
+        animationType="slide"
+        onRequestClose={() => setShowDatePicker(false)}>
+        <View style={{ flex: 1, backgroundColor: Paleta.fondo }}>
+          <View style={{ padding: Esp.lg, gap: Esp.md, backgroundColor: Paleta.superficie, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Esp.md }}>
+              <Text style={txt.seccion()}>Seleccionar {pickerField === 'desde' ? 'fecha desde' : 'fecha hasta'}</Text>
+              <Button mode="text" onPress={() => setShowDatePicker(false)}>
+                <SFIcon nombre="xmark" tamaño={24} color={Paleta.tinta} peso="bold" />
+              </Button>
+            </View>
+            <TextInput
+              mode="outlined"
+              label={pickerField === 'desde' ? 'Desde (YYYY-MM-DD)' : 'Hasta (YYYY-MM-DD)'}
+              placeholder="YYYY-MM-DD"
+              value={rango[pickerField!]}
+              onChangeText={(v) => setRango((p) => ({ ...p, [pickerField!]: v }))}
+              style={{ backgroundColor: Paleta.superficie }}
+              outlineColor={Paleta.borde}
+              activeOutlineColor={Paleta.terracota}
+              keyboardType="default"
+            />
+            <View style={{ flexDirection: 'row', gap: Esp.md, marginTop: Esp.md }}>
+              <Button mode="outlined" onPress={() => setShowDatePicker(false)} style={{ flex: 1 }} contentStyle={{ borderRadius: Radio.md }}>
+                Cancelar
+              </Button>
+              <Button mode="contained" onPress={() => setShowDatePicker(false)} style={{ flex: 1 }} contentStyle={{ borderRadius: Radio.md }}>
+                Confirmar
+              </Button>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Filtros producto / categoría */}
       <View style={{ marginBottom: Esp.lg }}>

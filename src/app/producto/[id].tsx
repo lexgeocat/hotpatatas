@@ -1,5 +1,5 @@
 import { View, Alert } from 'react-native';
-import { Button, Card, Text } from 'react-native-paper';
+import { Button, Card, Switch, Text } from 'react-native-paper';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 
 import { BotonAtras, Pantalla } from '@/components/pantalla';
@@ -106,13 +106,13 @@ export default function ProductoDetalle() {
             {producto.categoriaNombre} · {producto.unidadVenta}
           </Text>
         </View>
-        <Button
-          mode={producto.activo ? 'outlined' : 'contained'}
-          onPress={toggleActivo}
-          icon={producto.activo ? 'eye-off' : 'eye'}
-          contentStyle={{ borderRadius: Radio.md }}>
-          {producto.activo ? 'Activo' : 'Inactivo'}
-        </Button>
+        <Switch
+          value={producto.activo}
+          onValueChange={modoDueno ? () => {} : toggleActivo}
+          disabled={modoDueno}
+          color={Paleta.verde}
+          thumbColor={Paleta.superficie}
+        />
       </View>
 
       {producto.gananciaUnit != null && (
