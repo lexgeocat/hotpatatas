@@ -1,5 +1,5 @@
 -- ============================================================
---  Foxpatata · Esquema completo para Supabase  (v2 · robusto)
+--  Foxpatata · Esquema completo para Supabase  (v3 · robusto + auditoría)
 --  Ejecutar TODO este archivo en: Supabase → SQL Editor → New query
 --  Es idempotente: puedes volver a ejecutarlo sin romper nada,
 --  también sobre una base creada con la versión anterior.
@@ -68,6 +68,16 @@ alter table fondos add column if not exists client_id uuid;
 alter table fondos add column if not exists usuario_id uuid references auth.users(id) default auth.uid();
 alter table ventas_diarias add column if not exists actualizado_en timestamptz default now();
 alter table movimientos_inventario add column if not exists usuario_id uuid default auth.uid();
+
+-- Auditoría (v2): cuándo y quién registró cada cosa. Sirve al panel del dueño.
+-- Las filas antiguas se rellenan con su fecha; las nuevas usan now().
+alter table compras add column if not exists creado_en timestamptz;
+alter table fondos add column if not exists creado_en timestamptz;
+update compras set creado_en = fecha::timestamptz where creado_en is null;
+update fondos set creado_en = fecha::timestamptz where creado_en is null;
+alter table compras alter column creado_en set default now();
+alter table fondos alter column creado_en set default now();
+alter table ventas_diarias add column if not exists usuario_id uuid references auth.users(id);
 
 -- Normaliza datos antiguos y endurece restricciones
 update insumos set
@@ -230,15 +240,17 @@ begin
 
   v_delta := p_platos - v_previos;
 
-  insert into ventas_diarias (fecha, platos_vendidos, total_vendido, reserva, costo_real)
+  insert into ventas_diarias (fecha, platos_vendidos, total_vendido, reserva, costo_real, usuario_id)
   values (p_fecha, p_platos, p_total,
           round(p_platos * v_reserva_u, 2),
-          round(p_platos * v_costo_u, 2))
+          round(p_platos * v_costo_u, 2),
+          auth.uid())
   on conflict (fecha) do update set
     platos_vendidos = excluded.platos_vendidos,
     total_vendido   = excluded.total_vendido,
     reserva         = excluded.reserva,
     costo_real      = excluded.costo_real,
+    usuario_id      = auth.uid(),
     actualizado_en  = now();
 
   if v_delta <> 0 then
@@ -334,7 +346,37 @@ select f.total as total_fondos,
        f.total + v.reserva - c.total as saldo_disponible
 from f, c, v;
 
-grant select on reporte_diario, reporte_semanal, reporte_mensual, resumen_general to authenticated;
+-- Actividad reciente (v2): qué registró cada usuario y cuándo (compras, fondos, cierres, ajustes).
+-- security_invoker: respeta RLS; el dueño ve los nombres de todos (perfiles).
+create or replace view actividad_reciente with (security_invoker = true) as
+select 'compra'::text as tipo, c.id as ref_id, c.creado_en as momento, c.usuario_id,
+       p.nombre as usuario_nombre, coalesce(i.nombre, 'Insumo') as detalle,
+       c.unidades::numeric as cantidad, c.costo_total::numeric as monto, c.fecha as fecha_registro
+from compras c
+left join insumos i on i.id = c.insumo_id
+left join perfiles p on p.id = c.usuario_id
+union all
+select 'fondo', f.id, f.creado_en, f.usuario_id,
+       p.nombre, coalesce(f.nota, 'Entrega de fondos'),
+       null::numeric, f.monto::numeric, f.fecha
+from fondos f
+left join perfiles p on p.id = f.usuario_id
+union all
+select 'cierre', v.id, v.actualizado_en, v.usuario_id,
+       p.nombre, 'Cierre del día',
+       v.platos_vendidos::numeric, v.total_vendido::numeric, v.fecha
+from ventas_diarias v
+left join perfiles p on p.id = v.usuario_id
+union all
+select 'ajuste', m.id, m.fecha, m.usuario_id,
+       p.nombre, coalesce(i.nombre, 'Insumo'),
+       m.cantidad::numeric, null::numeric, (m.fecha at time zone 'America/La_Paz')::date
+from movimientos_inventario m
+left join insumos i on i.id = m.insumo_id
+left join perfiles p on p.id = m.usuario_id
+where m.tipo = 'ajuste';
+
+grant select on reporte_diario, reporte_semanal, reporte_mensual, resumen_general, actividad_reciente to authenticated;
 
 -- ------------------------------------------------------------
 -- 5. SEGURIDAD (RLS) — obligatorio

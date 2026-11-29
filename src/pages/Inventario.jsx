@@ -2,9 +2,14 @@ import { useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useInsumos } from '../hooks/useInsumos'
 import { useOffline } from '../context/OfflineContext'
-import { bs, num } from '../lib/format'
+import { bs, bsUnidad, num } from '../lib/format'
 import { esInsumoPlatos } from '../lib/constants'
 import { mensajeError } from '../lib/errores'
+import {
+  costoPaqueteDesdeUnitario,
+  costoUnitarioDesdePaquete,
+  sugerirReposicion,
+} from '../lib/insumos'
 import Card from '../components/Card'
 import Icono from '../components/Iconos'
 import Modal from '../components/Modal'
@@ -14,15 +19,17 @@ const VACIO = {
   nombre: '',
   unidad: 'unidad',
   unidades_por_paquete: '1',
-  costo_unitario: '',
+  costo_paquete: '',
+  costo_unitario_original: 0, // solo al editar: costo promedio vigente
+  costoTocado: false, // ¿el usuario escribió el costo del paquete?
   precio_reposicion: '',
+  reposicionTocada: false, // ¿el usuario escribió el precio de reposición? (si no, se sugiere)
   stock_actual: '',
   stock_minimo: '',
 }
 
 const CAMPOS_NUMERICOS = [
   ['unidades_por_paquete', 'Las unidades por paquete'],
-  ['costo_unitario', 'El costo unitario'],
   ['precio_reposicion', 'El precio de reposición'],
   ['stock_minimo', 'El stock mínimo'],
   ['stock_actual', 'El stock inicial'],
@@ -32,7 +39,7 @@ export default function Inventario() {
   const { insumos, cargando, error, desdeCache, guardarInsumo, ajustarStock, eliminarInsumo } =
     useInsumos()
   const { online } = useOffline()
-  const { esDueno } = useAuth() // el rol ahora se usa: solo el dueño crea/edita/borra insumos
+  const { esDueno } = useAuth() // solo el dueño crea/edita/borra insumos
 
   const [busqueda, setBusqueda] = useState('')
   const [modalInsumo, setModalInsumo] = useState(false)
@@ -62,7 +69,29 @@ export default function Inventario() {
     [insumos]
   )
 
-  const editandoPlatos = Boolean(form.id) && esInsumoPlatos(form)
+  const editando = Boolean(form.id)
+  const editandoPlatos = editando && esInsumoPlatos(form)
+
+  // ---- Costos derivados del formulario -----------------------------------
+  // Se escribe el costo del PAQUETE y el costo por unidad se calcula solo.
+  const paquete = Math.max(1, Math.round(Number(form.unidades_por_paquete)) || 1)
+  const usaCostoEscrito = form.costoTocado || !editando
+  // Al editar sin tocar el costo, se muestra el vigente (costo promedio) sin modificarlo.
+  const costoPaqueteTexto = usaCostoEscrito
+    ? form.costo_paquete
+    : String(costoPaqueteDesdeUnitario(form.costo_unitario_original, paquete))
+  const costoPaqueteNum = costoPaqueteTexto === '' ? NaN : Number(costoPaqueteTexto)
+  const costoUnitario = usaCostoEscrito
+    ? costoUnitarioDesdePaquete(costoPaqueteNum, paquete)
+    : Number(form.costo_unitario_original)
+
+  // Reposición: si el usuario no la escribió, se sugiere (costo redondeado hacia arriba a 10 centavos).
+  const reposicionSugerida = costoUnitario ? sugerirReposicion(costoUnitario) : null
+  const reposicionTexto = form.reposicionTocada
+    ? form.precio_reposicion
+    : reposicionSugerida !== null
+      ? String(reposicionSugerida)
+      : ''
 
   function abrirNuevo() {
     setForm(VACIO)
@@ -76,8 +105,11 @@ export default function Inventario() {
       nombre: insumo.nombre ?? '',
       unidad: insumo.unidad ?? 'unidad',
       unidades_por_paquete: String(insumo.unidades_por_paquete ?? 1),
-      costo_unitario: String(insumo.costo_unitario ?? ''),
+      costo_paquete: '',
+      costo_unitario_original: Number(insumo.costo_unitario ?? 0),
+      costoTocado: false,
       precio_reposicion: String(insumo.precio_reposicion ?? ''),
+      reposicionTocada: true, // se respeta el valor guardado
       stock_actual: String(insumo.stock_actual ?? ''),
       stock_minimo: String(insumo.stock_minimo ?? ''),
     })
@@ -100,15 +132,20 @@ export default function Inventario() {
     )
     if (repetido) return 'Ya existe un insumo con ese nombre.'
 
+    if (!(Number(form.unidades_por_paquete) >= 1)) {
+      return 'Las unidades por paquete deben ser al menos 1.'
+    }
+    if (usaCostoEscrito && costoPaqueteTexto !== '' && !(costoPaqueteNum >= 0)) {
+      return 'El costo del paquete no puede ser negativo.'
+    }
+
+    const valores = { ...form, precio_reposicion: reposicionTexto }
     for (const [campo, etiqueta] of CAMPOS_NUMERICOS) {
-      if (campo === 'stock_actual' && form.id) continue // al editar no se envía
-      const valor = form[campo]
+      if (campo === 'stock_actual' && editando) continue // al editar no se envía
+      const valor = valores[campo]
       if (valor === '') continue
       const n = Number(valor)
       if (!Number.isFinite(n) || n < 0) return `${etiqueta} no puede ser negativo.`
-    }
-    if (form.unidades_por_paquete !== '' && Number(form.unidades_por_paquete) < 1) {
-      return 'Las unidades por paquete deben ser al menos 1.'
     }
     return null
   }
@@ -124,7 +161,17 @@ export default function Inventario() {
 
     setGuardando(true)
     try {
-      await guardarInsumo(form)
+      await guardarInsumo({
+        id: form.id,
+        nombre: form.nombre,
+        unidad: form.unidad,
+        unidades_por_paquete: paquete,
+        // Al editar sin tocar el costo se omite (undefined) para no pisar el costo promedio.
+        costo_unitario: usaCostoEscrito ? (costoUnitario ?? 0) : undefined,
+        precio_reposicion: reposicionTexto,
+        stock_actual: form.stock_actual,
+        stock_minimo: form.stock_minimo,
+      })
       setModalInsumo(false)
       setMensaje(form.id ? 'Insumo actualizado.' : 'Insumo agregado al inventario.')
     } catch (err) {
@@ -254,13 +301,18 @@ export default function Inventario() {
             const negativo = stock < 0
             const bajo = stock <= Number(insumo.stock_minimo ?? 0)
             const deSistema = esInsumoPlatos(insumo)
+            const costoPaquete = costoPaqueteDesdeUnitario(
+              insumo.costo_unitario,
+              insumo.unidades_por_paquete
+            )
             return (
               <li key={insumo.id} className="card">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-slate-900">{insumo.nombre}</p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Costo {bs(insumo.costo_unitario)} · Reposición {bs(insumo.precio_reposicion)}
+                      Costo {bsUnidad(insumo.costo_unitario)} c/u · Reposición{' '}
+                      {bsUnidad(insumo.precio_reposicion)}
                     </p>
                   </div>
                   <span
@@ -282,6 +334,9 @@ export default function Inventario() {
                     </p>
                     <p className="text-xs text-slate-500">
                       Mínimo {num(insumo.stock_minimo)} · Paquete {num(insumo.unidades_por_paquete)}
+                      {Number(insumo.unidades_por_paquete) > 1 && costoPaquete > 0
+                        ? ` (${bs(costoPaquete)})`
+                        : ''}
                     </p>
                   </div>
                   <div className="flex gap-1.5">
@@ -324,7 +379,7 @@ export default function Inventario() {
 
       <Modal
         abierto={modalInsumo}
-        titulo={form.id ? 'Editar insumo' : 'Nuevo insumo'}
+        titulo={editando ? 'Editar insumo' : 'Nuevo insumo'}
         onCerrar={() => setModalInsumo(false)}
       >
         <form onSubmit={guardar} className="space-y-3">
@@ -362,32 +417,44 @@ export default function Inventario() {
               tipo="number"
               valor={form.unidades_por_paquete}
               onChange={(v) => setForm({ ...form, unidades_por_paquete: v })}
+              placeholder="400"
             />
             <Campo
-              id="insumo-costo"
-              etiqueta="Costo unitario (Bs)"
+              id="insumo-costo-paquete"
+              etiqueta="Costo del paquete (Bs)"
               tipo="number"
-              valor={form.costo_unitario}
-              onChange={(v) => setForm({ ...form, costo_unitario: v })}
-              placeholder="0.41"
+              valor={costoPaqueteTexto}
+              onChange={(v) => setForm({ ...form, costo_paquete: v, costoTocado: true })}
+              placeholder="164.00"
             />
-            <Campo
-              id="insumo-reposicion"
-              etiqueta="Precio reposición (Bs)"
-              tipo="number"
-              valor={form.precio_reposicion}
-              onChange={(v) => setForm({ ...form, precio_reposicion: v })}
-              placeholder="0.50"
-            />
-            {!form.id && (
+            <div>
+              <p className="label">Costo por unidad</p>
+              <p className="flex min-h-[3rem] items-center rounded-xl bg-brand-50 px-3 text-base font-bold text-brand-700">
+                {costoUnitario !== null && costoUnitario !== undefined ? bsUnidad(costoUnitario) : '—'}
+              </p>
+            </div>
+          </div>
+
+          {costoUnitario > 0 && paquete > 1 && usaCostoEscrito && (
+            <p className="-mt-1 text-xs text-slate-500">
+              {bs(costoPaqueteNum)} ÷ {num(paquete)} unidades = {bsUnidad(costoUnitario)} por unidad.
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
               <Campo
-                id="insumo-stock"
-                etiqueta="Stock inicial"
+                id="insumo-reposicion"
+                etiqueta="Reposición por unidad (Bs)"
                 tipo="number"
-                valor={form.stock_actual}
-                onChange={(v) => setForm({ ...form, stock_actual: v })}
+                valor={reposicionTexto}
+                onChange={(v) => setForm({ ...form, precio_reposicion: v, reposicionTocada: true })}
+                placeholder="0.50"
               />
-            )}
+              {!form.reposicionTocada && reposicionSugerida !== null && (
+                <p className="mt-1 text-xs text-slate-500">Sugerido automáticamente; puedes cambiarlo.</p>
+              )}
+            </div>
             <Campo
               id="insumo-minimo"
               etiqueta="Stock mínimo"
@@ -397,10 +464,31 @@ export default function Inventario() {
             />
           </div>
 
+          {!editando && (
+            <div>
+              <Campo
+                id="insumo-stock"
+                etiqueta="Stock inicial"
+                tipo="number"
+                valor={form.stock_actual}
+                onChange={(v) => setForm({ ...form, stock_actual: v })}
+              />
+              {paquete > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, stock_actual: String(paquete) })}
+                  className="mt-1.5 rounded-lg bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700"
+                >
+                  1 paquete = {num(paquete)}
+                </button>
+              )}
+            </div>
+          )}
+
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
-            {form.id
-              ? 'El stock no se edita aquí: cambia con compras y cierres, o con el botón "Ajustar" (conteo físico). El costo unitario también se recalcula con cada compra.'
-              : 'El costo unitario se recalcula automáticamente con cada compra (costo promedio ponderado). Después, el stock lo mueven las compras, los cierres y los ajustes.'}
+            {editando
+              ? 'El stock no se edita aquí: cambia con compras y cierres, o con "Ajustar" (conteo físico). Si no cambias el costo del paquete, se conserva el costo promedio actual; cada compra lo recalcula.'
+              : 'Escribe el costo del paquete y cuántas unidades trae: el costo por unidad se calcula solo. Cada compra futura lo recalcula (costo promedio ponderado).'}
           </p>
 
           {errorForm && (

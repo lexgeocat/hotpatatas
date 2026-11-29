@@ -70,3 +70,49 @@ export function redondear(n, decimales = 2) {
   const f = 10 ** decimales
   return Math.round((Number(n) + Number.EPSILON) * f) / f
 }
+
+// ---------------------------------------------------------------------------
+// Utilidades añadidas en v2
+// ---------------------------------------------------------------------------
+
+const monedaUnidad = new Intl.NumberFormat('es-BO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+  useGrouping: 'always',
+})
+
+/** Precio unitario con hasta 4 decimales: 0.4125 -> "Bs 0,4125" (bs() lo mostraría como 0,41). */
+export function bsUnidad(valor) {
+  const n = Number(valor)
+  return `Bs ${monedaUnidad.format(Number.isFinite(n) ? n : 0)}`
+}
+
+/** Fecha y hora cortas desde un timestamp: "28/11 14:05". */
+export function fechaHora(valor) {
+  if (!valor) return '—'
+  const d = new Date(valor)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString('es-BO', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+/** "hoy 14:05", "ayer 09:30" o "28/11 14:05". */
+export function cuando(valor) {
+  if (!valor) return '—'
+  const d = new Date(valor)
+  if (Number.isNaN(d.getTime())) return '—'
+  const hora = d.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit', hour12: false })
+  const hoy = new Date()
+  const ayer = new Date()
+  ayer.setDate(hoy.getDate() - 1)
+  const mismo = (a, b) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+  if (mismo(d, hoy)) return `hoy ${hora}`
+  if (mismo(d, ayer)) return `ayer ${hora}`
+  return fechaHora(valor)
+}

@@ -1,4 +1,5 @@
 import { NavLink } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import Icono from './Iconos'
 
 export const ENLACES = [
@@ -11,10 +12,19 @@ export const ENLACES = [
 ]
 
 export default function Navbar() {
+  const { esDueno } = useAuth()
+  // Para el dueño, la pantalla de inicio es el Panel (supervisión), no el resumen operativo.
+  const enlaces = ENLACES.map((e) =>
+    e.a === '/' && esDueno ? { ...e, texto: 'Panel', icono: 'panel' } : e
+  )
+
   return (
-    <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-brand-100 bg-white/95 backdrop-blur">
+    <nav
+      aria-label="Navegación principal"
+      className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-brand-100 bg-white/95 backdrop-blur"
+    >
       <div className="mx-auto flex max-w-lg items-stretch px-1">
-        {ENLACES.map((enlace) => (
+        {enlaces.map((enlace) => (
           <NavLink
             key={enlace.a}
             to={enlace.a}

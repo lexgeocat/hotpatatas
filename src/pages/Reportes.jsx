@@ -2,17 +2,20 @@ import { useMemo, useState } from 'react'
 import { useReportes } from '../hooks/useReportes'
 import { bs, fechaCorta, fechaCortaTexto, mesTexto, num } from '../lib/format'
 import Card from '../components/Card'
+import ExportarPdfModal from '../components/ExportarPdfModal'
 import Grafico from '../components/Grafico'
+import Icono from '../components/Iconos'
 
 const TABS = [
-  { id: 'dia', texto: 'Día' },
-  { id: 'semana', texto: 'Semana' },
-  { id: 'mes', texto: 'Mes' },
+  { id: 'dia', texto: 'Día', alcance: 'Últimos 30 días' },
+  { id: 'semana', texto: 'Semana', alcance: 'Últimas 8 semanas' },
+  { id: 'mes', texto: 'Mes', alcance: 'Últimos 6 meses' },
 ]
 
 export default function Reportes() {
   const { diario, semanal, mensual, cargando, error } = useReportes()
   const [tab, setTab] = useState('dia')
+  const [verPdf, setVerPdf] = useState(false)
 
   const vista = useMemo(() => {
     if (tab === 'dia') {
@@ -72,13 +75,25 @@ export default function Reportes() {
     { platos: 0, vendido: 0, reserva: 0, costo: 0 }
   )
 
+  const tabActual = TABS.find((t) => t.id === tab)
+
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Reportes</h1>
-        <p className="text-sm text-slate-500">
-          Ventas, reserva y diferencia por día, semana o mes.
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Reportes</h1>
+          <p className="text-sm text-slate-500">
+            Ventas, reserva y diferencia por día, semana o mes.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setVerPdf(true)}
+          className="flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm"
+        >
+          <Icono nombre="descargar" className="h-4 w-4" />
+          PDF
+        </button>
       </div>
 
       <div className="flex gap-1 rounded-xl bg-brand-100 p-1">
@@ -98,6 +113,9 @@ export default function Reportes() {
 
       {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
+      <p className="text-xs font-medium text-slate-500">
+        Totales de: {tabActual.alcance.toLowerCase()}
+      </p>
       <div className="grid grid-cols-2 gap-3">
         <Resumen etiqueta="Vendido" valor={bs(totales.vendido)} />
         <Resumen etiqueta="Platos" valor={num(totales.platos)} />
@@ -109,7 +127,7 @@ export default function Reportes() {
         />
       </div>
 
-      <Card titulo={`Evolución · ${TABS.find((t) => t.id === tab).texto.toLowerCase()}`}>
+      <Card titulo={`Evolución · ${tabActual.texto.toLowerCase()}`}>
         <Grafico
           datos={vista.grafico}
           ejeX={vista.ejeX}
@@ -141,19 +159,13 @@ export default function Reportes() {
                 {vista.filas.map((fila) => {
                   const periodo =
                     tab === 'dia' ? fila.fecha : tab === 'semana' ? fila.semana : fila.mes
-                  const diferencia = Number(fila.reserva ?? 0) - Number(fila.costo_real ?? fila.costo ?? 0)
+                  const diferencia =
+                    Number(fila.reserva ?? 0) - Number(fila.costo_real ?? fila.costo ?? 0)
                   return (
-                    <tr
-                      key={String(periodo)}
-                      className="border-b border-slate-50"
-                    >
+                    <tr key={String(periodo)} className="border-b border-slate-50">
                       <td className="td whitespace-nowrap">{vista.formatoPeriodo(periodo)}</td>
-                      <td className="td text-right">
-                        {num(fila.platos_vendidos ?? fila.platos)}
-                      </td>
-                      <td className="td text-right">
-                        {bs(fila.total_vendido ?? fila.vendido)}
-                      </td>
+                      <td className="td text-right">{num(fila.platos_vendidos ?? fila.platos)}</td>
+                      <td className="td text-right">{bs(fila.total_vendido ?? fila.vendido)}</td>
                       <td className="td text-right">{bs(fila.reserva)}</td>
                       <td
                         className={`td text-right font-semibold ${
@@ -170,6 +182,8 @@ export default function Reportes() {
           </div>
         )}
       </Card>
+
+      <ExportarPdfModal abierto={verPdf} onCerrar={() => setVerPdf(false)} presetInicial="mes" />
     </div>
   )
 }

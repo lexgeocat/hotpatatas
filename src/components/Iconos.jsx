@@ -6,6 +6,21 @@ const RUTAS = {
       <path d="M9.5 21v-6h5v6" />
     </>
   ),
+  panel: (
+    <>
+      <rect x="3" y="3" width="7.5" height="9" rx="1.8" />
+      <rect x="13.5" y="3" width="7.5" height="5.5" rx="1.8" />
+      <rect x="13.5" y="11.5" width="7.5" height="9.5" rx="1.8" />
+      <rect x="3" y="15" width="7.5" height="6" rx="1.8" />
+    </>
+  ),
+  descargar: (
+    <>
+      <path d="M12 3v12" />
+      <path d="m7 10.5 5 5 5-5" />
+      <path d="M4 20h16" />
+    </>
+  ),
   compras: (
     <>
       <path d="M3 4h2l2.4 11.2A2 2 0 0 0 9.36 17h8.5a2 2 0 0 0 1.96-1.6L21 8H6" />

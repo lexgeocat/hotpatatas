@@ -30,6 +30,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
+        // jsPDF trae dependencias opcionales (html2canvas, dompurify, canvg) que el reporte no usa:
+        // no se precachean para que la instalación de la PWA siga siendo liviana.
+        globIgnores: ['**/html2canvas*.js', '**/purify*.js', '**/index.es-*.js'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api/],
         cleanupOutdatedCaches: true,

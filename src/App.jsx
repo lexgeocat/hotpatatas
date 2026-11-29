@@ -5,7 +5,7 @@ import { OfflineProvider } from './context/OfflineContext'
 import ErrorBoundary from './components/ErrorBoundary'
 import Layout from './components/Layout'
 import Login from './pages/Login'
-import Inicio from './pages/Inicio'
+import Home from './pages/Home'
 import Compras from './pages/Compras'
 import Ventas from './pages/Ventas'
 import Inventario from './pages/Inventario'
@@ -48,7 +48,7 @@ export default function App() {
                   </RutaProtegida>
                 }
               >
-                <Route index element={<Inicio />} />
+                <Route index element={<Home />} />
                 <Route path="/compras" element={<Compras />} />
                 <Route path="/ventas" element={<Ventas />} />
                 <Route path="/inventario" element={<Inventario />} />

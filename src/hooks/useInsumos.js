@@ -82,10 +82,12 @@ export function useInsumos() {
       nombre,
       unidad: datos.unidad?.trim() || 'unidad',
       unidades_por_paquete: Math.max(1, Math.round(Number(datos.unidades_por_paquete)) || 1),
-      costo_unitario: noNegativo(datos.costo_unitario),
       precio_reposicion: noNegativo(datos.precio_reposicion),
       stock_minimo: noNegativo(datos.stock_minimo),
     }
+    // costo_unitario solo se envía si viene definido: al editar sin tocar el costo se omite,
+    // así no se pisa el costo promedio que una compra reciente pudo recalcular.
+    if (datos.costo_unitario !== undefined) base.costo_unitario = noNegativo(datos.costo_unitario)
 
     if (datos.id) {
       const {

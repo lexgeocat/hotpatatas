@@ -5,6 +5,8 @@ import { useOffline } from '../context/OfflineContext'
 import { useInsumos } from '../hooks/useInsumos'
 import { useResumen } from '../hooks/useResumen'
 import { supabase } from '../lib/supabase'
+import { esInsumoPlatos } from '../lib/constants'
+import { coberturaPlatos } from '../lib/analisis'
 import { mensajeError } from '../lib/errores'
 import { bs, fechaCorta, hoyISO, hoyTexto, num } from '../lib/format'
 import Card, { StatCard } from '../components/Card'
@@ -37,7 +39,7 @@ export default function Inicio() {
           .from('ventas_diarias')
           .select('*')
           .order('fecha', { ascending: false })
-          .limit(7)
+          .limit(14)
         if (errorConsulta) {
           errorConsulta.status = status
           throw errorConsulta
@@ -68,6 +70,16 @@ export default function Inicio() {
   )
 
   const ultimosCierres = ventas.slice(0, 5)
+
+  // Cuántos días alcanzan los platos al ritmo real de ventas (últimos 14 días).
+  const insumoPlatos = useMemo(() => insumos.find(esInsumoPlatos) ?? null, [insumos])
+  const cobertura = useMemo(
+    () =>
+      insumoPlatos
+        ? coberturaPlatos({ stock: insumoPlatos.stock_actual, ventas, hoy })
+        : null,
+    [insumoPlatos, ventas, hoy]
+  )
   const diferenciaHoy = Number(cierreHoy?.reserva ?? 0) - Number(cierreHoy?.costo_real ?? 0)
   const mensajeError_ = error ?? errorResumen
 
@@ -145,6 +157,19 @@ export default function Inicio() {
 
       {mensajeError_ && (
         <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{mensajeError_}</p>
+      )}
+
+      {cobertura && cobertura.diasRestantes < 5 && (
+        <div className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+          <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="flex-1">
+            Los platos alcanzan para ~{Math.floor(cobertura.diasRestantes)} día(s) (quedan{' '}
+            {num(insumoPlatos.stock_actual)}). Conviene comprar.
+          </span>
+          <Link to={`/compras?insumo=${insumoPlatos.id}`} className="shrink-0 font-bold underline">
+            Comprar
+          </Link>
+        </div>
       )}
 
       <Card

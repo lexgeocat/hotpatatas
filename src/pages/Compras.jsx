@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useOffline } from '../context/OfflineContext'
 import { useInsumos } from '../hooks/useInsumos'
 import { supabase } from '../lib/supabase'
-import { bs, fechaCorta, num } from '../lib/format'
+import { mensajeError } from '../lib/errores'
+import { bs, bsUnidad, fechaCorta, num } from '../lib/format'
 import Card from '../components/Card'
 import FormCompra from '../components/FormCompra'
 
 export default function Compras() {
   const { insumos, cargando: cargandoInsumos, recargar: recargarInsumos } = useInsumos()
   const { syncVersion, pendientes } = useOffline()
+  const [params] = useSearchParams()
+  // /compras?insumo=ID precarga el insumo (lo usan los atajos "Comprar ahora" del inicio y del panel)
+  const insumoInicial = params.get('insumo') ?? ''
   const [compras, setCompras] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
@@ -20,16 +25,19 @@ export default function Compras() {
     }
     setError(null)
     try {
-      const { data, error: errorConsulta } = await supabase
+      const { data, error: errorConsulta, status } = await supabase
         .from('compras')
         .select('id, fecha, unidades, costo_total, insumo_id, insumos(nombre, unidad)')
         .order('fecha', { ascending: false })
         .order('id', { ascending: false })
         .limit(20)
-      if (errorConsulta) throw errorConsulta
+      if (errorConsulta) {
+        errorConsulta.status = status
+        throw errorConsulta
+      }
       setCompras(data ?? [])
     } catch (err) {
-      setError(err.message)
+      setError(mensajeError(err))
     } finally {
       setCargando(false)
     }
@@ -57,6 +65,7 @@ export default function Compras() {
 
       <FormCompra
         insumos={insumos}
+        insumoInicial={insumoInicial}
         onGuardado={() => {
           cargar()
           recargarInsumos()
@@ -82,7 +91,7 @@ export default function Compras() {
                     </p>
                     <p className="text-xs text-slate-500">
                       {num(compra.unidades)} {compra.insumos?.unidad ?? 'unidad(es)'} ·{' '}
-                      {bs(porUnidad)} c/u
+                      {bsUnidad(porUnidad)} c/u
                     </p>
                   </div>
                   <div className="shrink-0 text-right">
