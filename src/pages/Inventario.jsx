@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { useAuth } from '../context/AuthContext'
 import { useInsumos } from '../hooks/useInsumos'
 import { useOffline } from '../context/OfflineContext'
 import { bs, bsUnidad, num } from '../lib/format'
@@ -39,7 +38,6 @@ export default function Inventario() {
   const { insumos, cargando, error, desdeCache, guardarInsumo, ajustarStock, eliminarInsumo } =
     useInsumos()
   const { online } = useOffline()
-  const { esAdmin } = useAuth()
 
   const [busqueda, setBusqueda] = useState('')
   const [modalInsumo, setModalInsumo] = useState(false)
@@ -53,7 +51,7 @@ export default function Inventario() {
   const filtrados = useMemo(() => {
     const texto = busqueda.trim().toLowerCase()
     if (!texto) return insumos
-    return insumos.filter((i) => String(i?.nombre ?? '').toLowerCase().includes(texto))
+    return insumos.filter((i) => i.nombre.toLowerCase().includes(texto))
   }, [insumos, busqueda])
 
   const resumen = useMemo(
@@ -579,4 +577,3 @@ function Campo({ id, etiqueta, valor, onChange, tipo = 'text', placeholder }) {
     </div>
   )
 }
-
