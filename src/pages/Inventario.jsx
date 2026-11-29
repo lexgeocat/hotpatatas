@@ -51,7 +51,7 @@ export default function Inventario() {
   const filtrados = useMemo(() => {
     const texto = busqueda.trim().toLowerCase()
     if (!texto) return insumos
-    return insumos.filter((i) => i.nombre.toLowerCase().includes(texto))
+    return insumos.filter((i) => String(i?.nombre ?? '').toLowerCase().includes(texto))
   }, [insumos, busqueda])
 
   const resumen = useMemo(
