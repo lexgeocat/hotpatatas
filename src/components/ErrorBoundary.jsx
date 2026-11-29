@@ -45,6 +45,9 @@ export default class ErrorBoundary extends Component {
               ? 'Puede que no tengas conexión o que haya una versión nueva de la app.'
               : 'Tus registros guardados no se perdieron. Puedes reintentar o recargar la app.'}
           </p>
+          <p className="mt-2 break-all text-xs text-red-600">
+            {String(error?.message ?? error)}
+          </p>
         </div>
         <div className="flex w-full max-w-xs flex-col gap-2">
           <button type="button" className="btn-primary" onClick={() => this.setState({ error: null })}>
