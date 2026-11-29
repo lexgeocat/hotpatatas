@@ -176,9 +176,7 @@ create or replace function proteger_insumo_platos() returns trigger
 language plpgsql as $$
 begin
   if tg_op = 'DELETE' then
-    if old.nombre = 'Platos desechables' and auth.uid() is not null and not es_admin() then
-      raise exception 'El insumo "Platos desechables" es del sistema y no se puede borrar';
-    end if;
+    -- El admin puede eliminar cualquier insumo, incluido el de sistema.
     return old;
   end if;
 
