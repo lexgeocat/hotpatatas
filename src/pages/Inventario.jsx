@@ -357,16 +357,14 @@ export default function Inventario() {
                         >
                           <Icono nombre="editar" className="h-4 w-4" />
                         </button>
-                        {!deSistema && (
-                          <button
-                            type="button"
-                            onClick={() => borrar(insumo)}
-                            className="rounded-xl bg-red-50 p-2 text-red-500"
-                            aria-label={`Borrar ${insumo.nombre}`}
-                          >
-                            <Icono nombre="basura" className="h-4 w-4" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => borrar(insumo)}
+                          className="rounded-xl bg-red-50 p-2 text-red-500"
+                          aria-label={`Borrar ${insumo.nombre}`}
+                        >
+                          <Icono nombre="basura" className="h-4 w-4" />
+                        </button>
                       </>
                     )}
                   </div>
