@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase, supabaseConfigurado } from '../lib/supabase'
-
+import { desactivarBiometria } from '../lib/biometria'
 const AuthContext = createContext(null)
 
 const PERFIL_KEY = 'foxpatata:perfil'
@@ -124,6 +124,7 @@ export function AuthProvider({ children }) {
 
   const cerrarSesion = useCallback(async () => {
     limpiarPerfil()
+    desactivarBiometria()
     if (!supabase) return
     try {
       await supabase.auth.signOut()

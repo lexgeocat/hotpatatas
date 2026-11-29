@@ -6,14 +6,41 @@ import Navbar from './Navbar'
 import Icono from './Iconos'
 import ErrorBoundary from './ErrorBoundary'
 import PendientesModal from './PendientesModal'
+import { useEffect, useState } from 'react'
+import {
+  activarBiometria,
+  biometriaActiva,
+  biometriaDisponible,
+  desactivarBiometria,
+} from '../lib/biometria'
 
 export default function Layout() {
-  const { perfil, cerrarSesion } = useAuth()
+  const { perfil, usuario, cerrarSesion } = useAuth()
   const { online, pendientes, conErrores, sincronizando, sincronizarAhora, ultimoAviso } =
     useOffline()
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [verPendientes, setVerPendientes] = useState(false)
+  const [bioDisponible, setBioDisponible] = useState(false)
+  const [bioActiva, setBioActiva] = useState(() => biometriaActiva(usuario?.id))
+
+  useEffect(() => {
+    biometriaDisponible().then(setBioDisponible)
+  }, [])
+
+  async function alternarBiometria() {
+    if (bioActiva) {
+      desactivarBiometria()
+      setBioActiva(false)
+      return
+    }
+    try {
+      await activarBiometria({ userId: usuario.id, nombre: perfil?.nombre ?? 'Usuario' })
+      setBioActiva(true)
+    } catch {
+      window.alert('No se pudo activar. Revisa que el celular tenga huella o rostro configurado.')
+    }
+  }
 
   async function salir() {
     if (pendientes > 0) {
@@ -41,15 +68,31 @@ export default function Layout() {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={salir}
-            className="flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600"
-            aria-label="Cerrar sesión"
-          >
-            <Icono nombre="salir" className="h-4 w-4" />
-            Salir
-          </button>
+          <div className="flex items-center gap-2">
+            {bioDisponible && (
+              <button
+                type="button"
+                onClick={alternarBiometria}
+                aria-pressed={bioActiva}
+                aria-label={bioActiva ? 'Desactivar huella o rostro' : 'Activar huella o rostro'}
+                className={`rounded-xl border p-2 ${bioActiva
+                    ? 'border-brand-500 bg-brand-500 text-white'
+                    : 'border-brand-200 bg-white text-slate-600'
+                  }`}
+              >
+                <Icono nombre="huella" className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={salir}
+              className="flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600"
+              aria-label="Cerrar sesión"
+            >
+              <Icono nombre="salir" className="h-4 w-4" />
+              Salir
+            </button>
+          </div>
         </div>
 
         {!online && (
