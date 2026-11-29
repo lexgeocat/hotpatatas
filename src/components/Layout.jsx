@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useOffline } from '../context/OfflineContext'
@@ -61,11 +62,10 @@ export default function Layout() {
             </span>
             <div className="leading-tight">
               <p className="text-base font-bold text-slate-900">Foxpatata</p>
-              <p className="text-xs text-slate-500">
-                {perfil?.nombre ?? 'Cargando…'}
-              </p>
+              <p className="text-xs text-slate-500">{perfil?.nombre ?? 'Cargando…'}</p>
             </div>
           </div>
+
           <div className="flex items-center gap-2">
             {bioDisponible && (
               <button
@@ -74,8 +74,8 @@ export default function Layout() {
                 aria-pressed={bioActiva}
                 aria-label={bioActiva ? 'Desactivar huella o rostro' : 'Activar huella o rostro'}
                 className={`rounded-xl border p-2 ${bioActiva
-                  ? 'border-brand-500 bg-brand-500 text-white'
-                  : 'border-brand-200 bg-white text-slate-600'
+                    ? 'border-brand-500 bg-brand-500 text-white'
+                    : 'border-brand-200 bg-white text-slate-600'
                   }`}
               >
                 <Icono nombre="huella" className="h-4 w-4" />
@@ -101,7 +101,9 @@ export default function Layout() {
           >
             <Icono nombre="nube" className="h-4 w-4 shrink-0" />
             <span>Sin conexión. Los registros se guardan en el celular y se enviarán solos.</span>
-            {pendientes > 0 && <span className="ml-auto shrink-0 font-bold">{pendientes} pendiente(s)</span>}
+            {pendientes > 0 && (
+              <span className="ml-auto shrink-0 font-bold">{pendientes} pendiente(s)</span>
+            )}
           </button>
         )}
 
@@ -112,9 +114,7 @@ export default function Layout() {
             className="flex w-full items-center gap-2 bg-red-100 px-4 py-2 text-left text-xs font-medium text-red-900"
           >
             <Icono nombre="alerta" className="h-4 w-4 shrink-0" />
-            <span>
-              {conErrores} registro(s) no se pudieron enviar. Toca para revisarlos.
-            </span>
+            <span>{conErrores} registro(s) no se pudieron enviar. Toca para revisarlos.</span>
           </button>
         )}
 
@@ -152,7 +152,11 @@ export default function Layout() {
       </main>
 
       {ultimoAviso && (
-        <div className="fixed inset-x-4 bottom-20 z-40 mx-auto max-w-lg" role="status" aria-live="polite">
+        <div
+          className="fixed inset-x-4 bottom-20 z-40 mx-auto max-w-lg"
+          role="status"
+          aria-live="polite"
+        >
           <div className="flex items-start gap-2 rounded-xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-lg">
             <Icono nombre="check" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             <span>{ultimoAviso}</span>
