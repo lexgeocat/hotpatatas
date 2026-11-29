@@ -229,16 +229,14 @@ export default function Inventario() {
           <h1 className="text-2xl font-bold text-slate-900">Inventario</h1>
           <p className="text-sm text-slate-500">Stock, costos y alertas de reposición.</p>
         </div>
-        {esAdmin && (
-          <button
-            type="button"
-            onClick={abrirNuevo}
-            className="flex shrink-0 items-center gap-1 rounded-xl bg-brand-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm"
-          >
-            <Icono nombre="mas" className="h-4 w-4" />
-            Insumo
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={abrirNuevo}
+          className="flex shrink-0 items-center gap-1 rounded-xl bg-brand-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm"
+        >
+          <Icono nombre="mas" className="h-4 w-4" />
+          Insumo
+        </button>
       </div>
 
       {desdeCache && (
