@@ -2,11 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useOffline } from '../context/OfflineContext'
 import { useResumen } from '../hooks/useResumen'
 import { supabase } from '../lib/supabase'
+import { borrarFondo, editarFondo } from '../lib/edicion'
 import { enviarOEncolar, nuevoId } from '../lib/offline'
 import { mensajeError } from '../lib/errores'
 import { bs, fechaCorta, hoyISO } from '../lib/format'
+import AccionesFila from '../components/AccionesFila'
+import Aviso from '../components/Aviso'
 import Card from '../components/Card'
 import Icono from '../components/Iconos'
+import Modal from '../components/Modal'
 
 export default function Fondos() {
   const { syncVersion, pendientes, refrescarPendientes } = useOffline()
@@ -17,6 +21,9 @@ export default function Fondos() {
   const [exito, setExito] = useState(null)
   const [guardando, setGuardando] = useState(false)
   const [form, setForm] = useState(() => ({ fecha: hoyISO(), monto: '', nota: '' }))
+  const [aviso, setAviso] = useState(null)
+  const [edicion, setEdicion] = useState(null)
+  const [errorEdicion, setErrorEdicion] = useState(null)
   const idEnvio = useRef(null) // idempotencia: un reintento no duplica el fondo
 
   const cargar = useCallback(async () => {
@@ -47,6 +54,11 @@ export default function Fondos() {
   useEffect(() => {
     cargar()
   }, [cargar, syncVersion])
+
+  function refrescar() {
+    cargar()
+    recargarResumen()
+  }
 
   function cambiar(campo, valor) {
     setForm((previo) => ({ ...previo, [campo]: valor }))
@@ -82,12 +94,64 @@ export default function Fondos() {
       )
       if (encolado) refrescarPendientes()
       setForm({ fecha: form.fecha, monto: '', nota: '' })
-      cargar()
-      recargarResumen()
+      refrescar()
     } catch (err) {
       setError(mensajeError(err, 'No se pudo registrar el fondo.'))
     } finally {
       setGuardando(false)
+    }
+  }
+
+  function abrirEdicion(fondo) {
+    setEdicion({
+      id: fondo.id,
+      monto: String(fondo.monto),
+      fecha: String(fondo.fecha).slice(0, 10),
+      nota: fondo.nota ?? '',
+    })
+    setErrorEdicion(null)
+  }
+
+  function cambiarEdicion(campo, valor) {
+    setEdicion((previo) => ({ ...previo, [campo]: valor }))
+    setErrorEdicion(null)
+  }
+
+  async function guardarEdicion(evento) {
+    evento.preventDefault()
+    if (guardando) return
+    const monto = edicion.monto === '' ? NaN : Number(edicion.monto)
+    if (!(monto > 0)) return setErrorEdicion('El monto debe ser mayor a 0.')
+    if (edicion.fecha > hoyISO()) return setErrorEdicion('La fecha no puede ser futura.')
+
+    setGuardando(true)
+    try {
+      await editarFondo(edicion.id, {
+        fecha: edicion.fecha,
+        monto,
+        nota: edicion.nota.trim() || null,
+      })
+      setEdicion(null)
+      setAviso({ ok: true, texto: 'Fondo actualizado.' })
+      refrescar()
+    } catch (err) {
+      setErrorEdicion(err.message)
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  async function borrar(fondo) {
+    const ok = window.confirm(
+      `¿Borrar el fondo de ${bs(fondo.monto)} del ${fechaCorta(fondo.fecha)}? El saldo disponible bajará ese monto.`
+    )
+    if (!ok) return
+    try {
+      await borrarFondo(fondo.id)
+      setAviso({ ok: true, texto: 'Fondo borrado.' })
+      refrescar()
+    } catch (err) {
+      setAviso({ ok: false, texto: err.message })
     }
   }
 
@@ -96,7 +160,7 @@ export default function Fondos() {
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Fondos</h1>
         <p className="text-sm text-slate-500">
-          Registra el dinero que el dueño entrega para compras y reposiciones.
+          Registra el dinero que se entrega para compras y reposiciones.
         </p>
       </div>
 
@@ -197,6 +261,8 @@ export default function Fondos() {
         </button>
       </form>
 
+      <Aviso aviso={aviso} />
+
       <Card titulo="Historial de fondos">
         {cargando ? (
           <p className="text-sm text-slate-500">Cargando…</p>
@@ -211,9 +277,14 @@ export default function Fondos() {
                     <p className="text-sm font-medium text-slate-800">{fechaCorta(fondo.fecha)}</p>
                     {fondo.nota && <p className="truncate text-xs text-slate-500">{fondo.nota}</p>}
                   </div>
-                  <p className="shrink-0 text-sm font-semibold text-emerald-600">
-                    +{bs(fondo.monto)}
-                  </p>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    <p className="text-sm font-semibold text-emerald-600">+{bs(fondo.monto)}</p>
+                    <AccionesFila
+                      etiqueta={`fondo del ${fechaCorta(fondo.fecha)}`}
+                      onEditar={() => abrirEdicion(fondo)}
+                      onBorrar={() => borrar(fondo)}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -223,6 +294,67 @@ export default function Fondos() {
           </>
         )}
       </Card>
+
+      <Modal abierto={Boolean(edicion)} titulo="Editar fondo" onCerrar={() => setEdicion(null)}>
+        {edicion && (
+          <form onSubmit={guardarEdicion} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label" htmlFor="editar-fondo-monto">
+                  Monto (Bs)
+                </label>
+                <input
+                  id="editar-fondo-monto"
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  step="any"
+                  value={edicion.monto}
+                  onChange={(e) => cambiarEdicion('monto', e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="label" htmlFor="editar-fondo-fecha">
+                  Fecha
+                </label>
+                <input
+                  id="editar-fondo-fecha"
+                  className="input"
+                  type="date"
+                  max={hoyISO()}
+                  value={edicion.fecha}
+                  onChange={(e) => cambiarEdicion('fecha', e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+            <div>
+              <label className="label" htmlFor="editar-fondo-nota">
+                Nota (opcional)
+              </label>
+              <input
+                id="editar-fondo-nota"
+                className="input"
+                value={edicion.nota}
+                onChange={(e) => cambiarEdicion('nota', e.target.value)}
+              />
+            </div>
+
+            {errorEdicion && (
+              <p className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+                <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
+                {errorEdicion}
+              </p>
+            )}
+
+            <button type="submit" className="btn-primary" disabled={guardando}>
+              {guardando ? 'Guardando…' : 'Guardar cambios'}
+            </button>
+          </form>
+        )}
+      </Modal>
     </div>
   )
 }

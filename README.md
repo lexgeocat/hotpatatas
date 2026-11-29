@@ -31,12 +31,9 @@ VITE_SUPABASE_ANON_KEY=tu_clave_anon
 
 ### 3. Crear usuarios
 
-En **Authentication → Users → Add user** crea el usuario del dueño y el del supervisor.
-El script SQL crea automáticamente su perfil como `supervisor`. Para marcar al dueño:
-
-```sql
-update perfiles set rol = 'dueno', nombre = 'Dueño' where id = 'UUID_DEL_DUENO';
-```
+En **Authentication → Users → Add user** crea cada usuario. No hay roles: todos tienen control
+total. Desactiva el registro público (Authentication → Sign In / Providers → "Allow new users to
+sign up") para que nadie pueda crearse una cuenta solo.
 
 ### 4. Ejecutar
 

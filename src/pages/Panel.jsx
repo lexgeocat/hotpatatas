@@ -25,7 +25,7 @@ const PRESETS_PANEL = PRESETS.filter((p) => p.id !== 'mes_ant')
 
 const ICONO_ACTIVIDAD = { compra: 'compras', fondo: 'fondos', cierre: 'cierre', ajuste: 'inventario' }
 
-export default function PanelDueno() {
+export default function Panel() {
   const { perfil, usuario } = useAuth()
   const { insumos } = useInsumos()
   const { resumen, error: errorResumen } = useResumen()
@@ -146,9 +146,9 @@ export default function PanelDueno() {
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-brand-600">{hoyTexto()}</p>
           <h1 className="text-2xl font-bold text-slate-900">
-            Hola, {perfil?.nombre?.split(' ')[0] ?? 'dueño'} 👋
+            Hola, {perfil?.nombre?.split(' ')[0] ?? 'equipo'} 👋
           </h1>
-          <p className="text-sm text-slate-500">Qué hizo el supervisor, cuánto se gastó y cuánto hay.</p>
+          <p className="text-sm text-slate-500">Qué se hizo hoy, cuánto se gastó y cuánto hay.</p>
         </div>
         <button
           type="button"
@@ -196,6 +196,11 @@ export default function PanelDueno() {
           <Mini etiqueta="Platos" valor={num(cierreHoy?.platos_vendidos ?? 0)} />
           <Mini etiqueta="Gastado" valor={bs(gastoHoy)} />
         </div>
+        {datos && !cierreHoy && (
+          <Link to="/ventas" className="btn-primary mt-3">
+            Registrar cierre de hoy
+          </Link>
+        )}
       </section>
 
       {/* Alertas */}
@@ -204,9 +209,8 @@ export default function PanelDueno() {
           {alertas.map((a) => (
             <div
               key={a.id}
-              className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm ${
-                a.tono === 'rojo' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'
-              }`}
+              className={`flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm ${a.tono === 'rojo' ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'
+                }`}
             >
               <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
               <span className="flex-1">{a.texto}</span>
@@ -290,9 +294,8 @@ export default function PanelDueno() {
             key={p.id}
             type="button"
             onClick={() => setPresetId(p.id)}
-            className={`flex-1 rounded-lg py-2 text-sm font-semibold transition ${
-              presetId === p.id ? 'bg-white text-brand-700 shadow-sm' : 'text-brand-700/70'
-            }`}
+            className={`flex-1 rounded-lg py-2 text-sm font-semibold transition ${presetId === p.id ? 'bg-white text-brand-700 shadow-sm' : 'text-brand-700/70'
+              }`}
           >
             {p.texto}
           </button>

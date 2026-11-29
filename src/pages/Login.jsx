@@ -93,7 +93,7 @@ export default function Login() {
             type="email"
             inputMode="email"
             autoComplete="username"
-            placeholder="supervisor@foxpatata.com"
+            placeholder="correo@foxpatata.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -137,7 +137,7 @@ export default function Login() {
         </button>
 
         <p className="text-center text-xs text-slate-500">
-          ¿No tienes cuenta? Pídele al dueño que te cree un usuario en Supabase.
+          ¿No tienes cuenta? Pide que te creen un usuario.
         </p>
       </form>
     </div>

@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInsumos } from '../hooks/useInsumos'
 import { useOffline } from '../context/OfflineContext'
 import { supabase } from '../lib/supabase'
-import { bs, fechaCorta, num } from '../lib/format'
+import { borrarCierre } from '../lib/edicion'
+import { bs, fechaCorta, hoyISO, num } from '../lib/format'
+import AccionesFila from '../components/AccionesFila'
+import Aviso from '../components/Aviso'
 import Card from '../components/Card'
 import FormCierre from '../components/FormCierre'
 
@@ -12,6 +15,9 @@ export default function Ventas() {
   const [cierres, setCierres] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
+  const [aviso, setAviso] = useState(null)
+  const [fechaCierre, setFechaCierre] = useState(hoyISO)
+  const formRef = useRef(null)
 
   const cargar = useCallback(async () => {
     if (!supabase) {
@@ -37,6 +43,32 @@ export default function Ventas() {
   useEffect(() => {
     cargar()
   }, [cargar, syncVersion])
+
+  function refrescar() {
+    cargar()
+    recargarInsumos()
+  }
+
+  // Editar = cargar ese día en el formulario (precarga platos y total).
+  function editar(cierre) {
+    setAviso(null)
+    setFechaCierre(String(cierre.fecha).slice(0, 10))
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  async function borrar(cierre) {
+    const ok = window.confirm(
+      `¿Borrar el cierre del ${fechaCorta(cierre.fecha)} (${num(cierre.platos_vendidos)} platos, ${bs(cierre.total_vendido)})? Los ${num(cierre.platos_vendidos)} platos volverán al stock.`
+    )
+    if (!ok) return
+    try {
+      await borrarCierre(String(cierre.fecha).slice(0, 10))
+      setAviso({ ok: true, texto: 'Cierre borrado. Los platos volvieron al stock.' })
+      refrescar()
+    } catch (err) {
+      setAviso({ ok: false, texto: err.message })
+    }
+  }
 
   const totales = cierres.reduce(
     (acc, c) => ({
@@ -64,14 +96,17 @@ export default function Ventas() {
         </p>
       )}
 
-      <FormCierre
-        insumos={insumos}
-        cierres={cierres}
-        onGuardado={() => {
-          cargar()
-          recargarInsumos()
-        }}
-      />
+      <div ref={formRef}>
+        <FormCierre
+          fecha={fechaCierre}
+          onFecha={setFechaCierre}
+          insumos={insumos}
+          cierres={cierres}
+          onGuardado={refrescar}
+        />
+      </div>
+
+      <Aviso aviso={aviso} />
 
       <Card titulo="Últimos 30 cierres">
         {cargando ? (
@@ -83,7 +118,7 @@ export default function Ventas() {
         ) : (
           <>
             <div className="-mx-4 overflow-x-auto">
-              <table className="w-full min-w-[420px] border-collapse">
+              <table className="w-full min-w-[520px] border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100">
                     <th className="th">Fecha</th>
@@ -91,6 +126,7 @@ export default function Ventas() {
                     <th className="th text-right">Vendido</th>
                     <th className="th text-right">Reserva</th>
                     <th className="th text-right">Diferencia</th>
+                    <th className="th" />
                   </tr>
                 </thead>
                 <tbody>
@@ -103,11 +139,17 @@ export default function Ventas() {
                         <td className="td text-right">{bs(cierre.total_vendido)}</td>
                         <td className="td text-right">{bs(cierre.reserva)}</td>
                         <td
-                          className={`td text-right font-semibold ${
-                            diferencia >= 0 ? 'text-emerald-600' : 'text-red-600'
-                          }`}
+                          className={`td text-right font-semibold ${diferencia >= 0 ? 'text-emerald-600' : 'text-red-600'
+                            }`}
                         >
                           {bs(diferencia)}
+                        </td>
+                        <td className="td">
+                          <AccionesFila
+                            etiqueta={`cierre del ${fechaCorta(cierre.fecha)}`}
+                            onEditar={() => editar(cierre)}
+                            onBorrar={() => borrar(cierre)}
+                          />
                         </td>
                       </tr>
                     )
@@ -120,6 +162,7 @@ export default function Ventas() {
                     <td className="td text-right">{bs(totales.vendido)}</td>
                     <td className="td text-right">{bs(totales.reserva)}</td>
                     <td className="td text-right">{bs(totales.reserva - totales.costo)}</td>
+                    <td className="td" />
                   </tr>
                 </tfoot>
               </table>

@@ -50,7 +50,7 @@ export function AuthProvider({ children }) {
         if (!activo) return
         setSession(data.session ?? null)
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (activo) setCargando(false)
       })
@@ -85,7 +85,6 @@ export function AuthProvider({ children }) {
     const respaldo = {
       id: userId,
       nombre: userEmail?.split('@')[0] ?? 'Usuario',
-      rol: 'supervisor', // nunca se escala privilegios por defecto
     }
 
     const guardado = leerPerfilGuardado(userId)
@@ -95,7 +94,7 @@ export function AuthProvider({ children }) {
       try {
         const { data, error } = await supabase
           .from('perfiles')
-          .select('id, nombre, rol')
+          .select('id, nombre')
           .eq('id', userId)
           .maybeSingle()
         if (error) throw error
@@ -130,7 +129,7 @@ export function AuthProvider({ children }) {
       await supabase.auth.signOut()
     } catch {
       // Sin conexión: igual se descarta la sesión local.
-      await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => { })
     }
   }, [])
 
@@ -139,7 +138,6 @@ export function AuthProvider({ children }) {
       session,
       usuario: session?.user ?? null,
       perfil,
-      esAdmin: perfil?.rol === 'admin',
       cargando,
       iniciarSesion,
       cerrarSesion,

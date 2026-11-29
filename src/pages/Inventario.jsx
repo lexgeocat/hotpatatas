@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { useAuth } from '../context/AuthContext'
 import { useInsumos } from '../hooks/useInsumos'
 import { useOffline } from '../context/OfflineContext'
 import { bs, bsUnidad, num } from '../lib/format'
@@ -39,7 +38,6 @@ export default function Inventario() {
   const { insumos, cargando, error, desdeCache, guardarInsumo, ajustarStock, eliminarInsumo } =
     useInsumos()
   const { online } = useOffline()
-  const { esAdmin } = useAuth() // solo el dueño crea/edita/borra insumos
 
   const [busqueda, setBusqueda] = useState('')
   const [modalInsumo, setModalInsumo] = useState(false)
@@ -288,9 +286,7 @@ export default function Inventario() {
         <Card>
           <p className="text-sm text-slate-500">
             {insumos.length === 0
-              ? esAdmin
-                ? 'Todavía no hay insumos. Agrega el primero con el botón "Insumo".'
-                : 'Todavía no hay insumos. Pídele al dueño que agregue el primero.'
+              ? 'Todavía no hay insumos. Agrega el primero con el botón "Insumo".'
               : 'No se encontraron insumos con esa búsqueda.'}
           </p>
         </Card>
@@ -300,7 +296,6 @@ export default function Inventario() {
             const stock = Number(insumo.stock_actual)
             const negativo = stock < 0
             const bajo = stock <= Number(insumo.stock_minimo ?? 0)
-            const deSistema = esInsumoPlatos(insumo)
             const costoPaquete = costoPaqueteDesdeUnitario(
               insumo.costo_unitario,
               insumo.unidades_por_paquete
@@ -316,11 +311,10 @@ export default function Inventario() {
                     </p>
                   </div>
                   <span
-                    className={`badge shrink-0 ${
-                      negativo || bajo
-                        ? 'bg-red-100 text-red-700'
-                        : 'bg-emerald-100 text-emerald-700'
-                    }`}
+                    className={`badge shrink-0 ${negativo || bajo
+                      ? 'bg-red-100 text-red-700'
+                      : 'bg-emerald-100 text-emerald-700'
+                      }`}
                   >
                     {negativo ? 'Stock negativo' : bajo ? 'Stock bajo' : 'OK'}
                   </span>
@@ -347,26 +341,22 @@ export default function Inventario() {
                     >
                       Ajustar
                     </button>
-                    {esAdmin && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => abrirEditar(insumo)}
-                          className="rounded-xl bg-slate-100 p-2 text-slate-600"
-                          aria-label={`Editar ${insumo.nombre}`}
-                        >
-                          <Icono nombre="editar" className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => borrar(insumo)}
-                          className="rounded-xl bg-red-50 p-2 text-red-500"
-                          aria-label={`Borrar ${insumo.nombre}`}
-                        >
-                          <Icono nombre="basura" className="h-4 w-4" />
-                        </button>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => abrirEditar(insumo)}
+                      className="rounded-xl bg-slate-100 p-2 text-slate-600"
+                      aria-label={`Editar ${insumo.nombre}`}
+                    >
+                      <Icono nombre="editar" className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => borrar(insumo)}
+                      className="rounded-xl bg-red-50 p-2 text-red-500"
+                      aria-label={`Borrar ${insumo.nombre}`}
+                    >
+                      <Icono nombre="basura" className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
               </li>
@@ -528,13 +518,12 @@ export default function Inventario() {
               <p className="mt-1 text-xs text-slate-500">
                 Sistema: {num(modalAjuste.stock_actual)} →{' '}
                 <span
-                  className={`font-semibold ${
-                    deltaAjuste === 0
-                      ? 'text-slate-600'
-                      : deltaAjuste > 0
-                        ? 'text-emerald-600'
-                        : 'text-red-600'
-                  }`}
+                  className={`font-semibold ${deltaAjuste === 0
+                    ? 'text-slate-600'
+                    : deltaAjuste > 0
+                      ? 'text-emerald-600'
+                      : 'text-red-600'
+                    }`}
                 >
                   {deltaAjuste === 0
                     ? 'sin cambios'

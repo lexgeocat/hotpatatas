@@ -66,11 +66,6 @@ export function hoyTexto() {
   })
 }
 
-export function redondear(n, decimales = 2) {
-  const f = 10 ** decimales
-  return Math.round((Number(n) + Number.EPSILON) * f) / f
-}
-
 // ---------------------------------------------------------------------------
 // Utilidades añadidas en v2
 // ---------------------------------------------------------------------------

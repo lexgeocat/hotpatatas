@@ -15,11 +15,6 @@ export default function Layout() {
   const { pathname } = useLocation()
   const [verPendientes, setVerPendientes] = useState(false)
 
-  const rolTexto =
-    perfil?.rol === 'dueno' ? 'Dueño' : perfil?.rol === 'supervisor' ? 'Supervisor' : null
-  const mostrarRol =
-    rolTexto && rolTexto.toLowerCase() !== String(perfil?.nombre ?? '').toLowerCase()
-
   async function salir() {
     if (pendientes > 0) {
       const ok = window.confirm(
@@ -43,7 +38,6 @@ export default function Layout() {
               <p className="text-base font-bold text-slate-900">Foxpatata</p>
               <p className="text-xs text-slate-500">
                 {perfil?.nombre ?? 'Cargando…'}
-                {mostrarRol ? ` · ${rolTexto}` : ''}
               </p>
             </div>
           </div>

@@ -7,9 +7,8 @@ import { esInsumoPlatos, INSUMO_PLATOS } from '../lib/constants'
 import { mensajeError } from '../lib/errores'
 import Icono from './Iconos'
 
-export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
+export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [], onGuardado }) {
   const { refrescarPendientes } = useOffline()
-  const [fecha, setFecha] = useState(hoyISO)
   const [platos, setPlatos] = useState('')
   const [total, setTotal] = useState('')
   const [existente, setExistente] = useState(null)
@@ -45,7 +44,7 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
       .then(({ data }) => {
         if (activo) setExistente(data ?? null)
       })
-      .catch(() => {})
+      .catch(() => { })
     return () => {
       activo = false
     }
@@ -151,7 +150,7 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
           max={hoyISO()}
           value={fecha}
           onChange={(e) => {
-            setFecha(e.target.value)
+            onFecha(e.target.value)
             limpiarAvisos()
           }}
           required
