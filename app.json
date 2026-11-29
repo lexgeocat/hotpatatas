@@ -40,9 +40,7 @@
           }
         }
       ],
-      "expo-font",
-      "react-native-reanimated",
-      "expo-glass-effect"
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true,
