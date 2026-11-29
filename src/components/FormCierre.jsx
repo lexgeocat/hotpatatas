@@ -1,61 +1,120 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useOffline } from '../context/OfflineContext' // ← faltaba este import (ReferenceError al abrir Cierre)
+import { supabase } from '../lib/supabase'
 import { bs, hoyISO, num } from '../lib/format'
 import { enviarOEncolar } from '../lib/offline'
+import { esInsumoPlatos, INSUMO_PLATOS } from '../lib/constants'
+import { mensajeError } from '../lib/errores'
 import Icono from './Iconos'
 
 export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
   const { refrescarPendientes } = useOffline()
-  const [fecha, setFecha] = useState(hoyISO())
+  const [fecha, setFecha] = useState(hoyISO)
   const [platos, setPlatos] = useState('')
   const [total, setTotal] = useState('')
+  const [existente, setExistente] = useState(null)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
   const [exito, setExito] = useState(null)
 
-  const insumoPlatos = useMemo(() => {
-    const porNombre = insumos.find((i) => /plato/i.test(i.nombre))
-    return porNombre ?? insumos[0] ?? null
-  }, [insumos])
+  // El insumo se busca por nombre exacto, igual que la función SQL. Antes se usaba
+  // una regex y, si no coincidía, `insumos[0]`: podía descontar de otro insumo.
+  const insumoPlatos = useMemo(() => insumos.find(esInsumoPlatos) ?? null, [insumos])
 
-  const cierreExistente = useMemo(
-    () => cierres.find((c) => String(c.fecha).slice(0, 10) === fecha),
+  // ¿Ya existe un cierre para la fecha elegida? Primero en la lista recibida (últimos 30);
+  // si no está, se consulta esa fecha puntual (una fecha antigua no estaba en la lista).
+  const enLista = useMemo(
+    () => cierres.find((c) => String(c.fecha).slice(0, 10) === fecha) ?? null,
     [cierres, fecha]
   )
 
-  // Precarga los valores si ya hay un cierre para la fecha elegida;
-  // si se cambia a una fecha sin cierre, limpia el formulario.
-  const fechaPrevia = useRef(null)
   useEffect(() => {
-    if (fechaPrevia.current === fecha && !cierreExistente) return
-    fechaPrevia.current = fecha
-    if (cierreExistente) {
-      setPlatos(String(cierreExistente.platos_vendidos ?? ''))
-      setTotal(String(cierreExistente.total_vendido ?? ''))
+    if (enLista) {
+      setExistente(enLista)
+      return
+    }
+    setExistente(null)
+    if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) return
+
+    let activo = true
+    supabase
+      .from('ventas_diarias')
+      .select('*')
+      .eq('fecha', fecha)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (activo) setExistente(data ?? null)
+      })
+      .catch(() => {})
+    return () => {
+      activo = false
+    }
+  }, [fecha, enLista])
+
+  // Precarga los valores del cierre existente solo cuando cambia la fecha o aparece
+  // el cierre; no pisa lo que el usuario está escribiendo en recargas posteriores.
+  const cargadoPara = useRef(null)
+  useEffect(() => {
+    const clave = `${fecha}|${existente?.id ?? existente?.fecha ?? 'nuevo'}`
+    if (cargadoPara.current === clave) return
+    cargadoPara.current = clave
+    if (existente) {
+      setPlatos(String(existente.platos_vendidos ?? ''))
+      setTotal(String(existente.total_vendido ?? ''))
     } else {
       setPlatos('')
       setTotal('')
     }
-  }, [fecha, cierreExistente])
+  }, [fecha, existente])
 
-  const platosNum = Number(platos)
-  const totalNum = Number(total)
-  const precioReposicion = Number(insumoPlatos?.precio_reposicion ?? 0)
-  const costoUnitario = Number(insumoPlatos?.costo_unitario ?? 0)
-  const reserva = platosNum > 0 ? platosNum * precioReposicion : 0
-  const costoReal = platosNum > 0 ? platosNum * costoUnitario : 0
+  const platosNum = platos === '' ? NaN : Number(platos)
+  const totalNum = total === '' ? NaN : Number(total)
+  const platosValidos = Number.isInteger(platosNum) && platosNum >= 0
+  const n = platosValidos ? platosNum : 0
+
+  // Misma lógica que registrar_cierre(): si el día ya estaba cerrado se conservan
+  // los precios originales; si no, se usan los actuales del insumo.
+  const previos = Number(existente?.platos_vendidos ?? 0)
+  const conservaPrecios = Boolean(existente) && previos > 0
+  const reservaUnit = conservaPrecios
+    ? Number(existente.reserva ?? 0) / previos
+    : Number(insumoPlatos?.precio_reposicion ?? 0)
+  const costoUnit = conservaPrecios
+    ? Number(existente.costo_real ?? 0) / previos
+    : Number(insumoPlatos?.costo_unitario ?? 0)
+
+  const reserva = n * reservaUnit
+  const costoReal = n * costoUnit
   const diferencia = reserva - costoReal
-  const stockRestante = Number(insumoPlatos?.stock_actual ?? 0) - (platosNum || 0)
+  // El stock se mueve solo por la DIFERENCIA con el cierre previo (no por el total).
+  const delta = n - previos
+  const stockRestante = Number(insumoPlatos?.stock_actual ?? 0) - delta
+  const precioPromedio = platosValidos && n > 0 && totalNum >= 0 ? totalNum / n : null
+
+  function limpiarAvisos() {
+    setError(null)
+    setExito(null)
+  }
 
   async function enviar(evento) {
     evento.preventDefault()
-    setError(null)
-    setExito(null)
+    if (guardando) return
+    limpiarAvisos()
 
-    if (!insumoPlatos) return setError('Primero registra el insumo "Platos desechables" en el inventario.')
-    if (!Number.isInteger(platosNum) || platosNum < 0) {
-      return setError('Los platos vendidos deben ser un número entero.')
+    if (!insumoPlatos) {
+      return setError(`Primero registra el insumo "${INSUMO_PLATOS}" en el inventario.`)
     }
-    if (!(totalNum >= 0)) return setError('El total vendido no puede ser negativo.')
+    if (!fecha) return setError('Selecciona la fecha del cierre.')
+    if (fecha > hoyISO()) return setError('No puedes registrar un cierre con fecha futura.')
+    if (!platosValidos) return setError('Los platos vendidos deben ser un número entero (0 o más).')
+    if (!(totalNum >= 0)) return setError('Ingresa el total vendido (no puede ser negativo).')
+
+    if (stockRestante < 0) {
+      const seguir = window.confirm(
+        `El stock de "${insumoPlatos.nombre}" quedará en ${num(stockRestante)}. ¿Falta registrar una compra? ¿Guardar el cierre igual?`
+      )
+      if (!seguir) return
+    }
 
     setGuardando(true)
     try {
@@ -73,7 +132,7 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
       if (encolado) refrescarPendientes()
       onGuardado?.()
     } catch (err) {
-      setError(err.message ?? 'No se pudo guardar el cierre.')
+      setError(mensajeError(err, 'No se pudo guardar el cierre.'))
     } finally {
       setGuardando(false)
     }
@@ -89,19 +148,19 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
           id="cierre-fecha"
           className="input"
           type="date"
+          max={hoyISO()}
           value={fecha}
           onChange={(e) => {
             setFecha(e.target.value)
-            setError(null)
-            setExito(null)
+            limpiarAvisos()
           }}
           required
         />
-        {cierreExistente && (
+        {existente && (
           <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700">
             <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Ya existe un cierre para esta fecha. Al guardar se actualizará y el stock se ajustará
-            por la diferencia.
+            Ya existe un cierre para esta fecha ({num(previos)} platos). Al guardar se actualizará y
+            el stock se ajustará solo por la diferencia.
           </p>
         )}
       </div>
@@ -122,8 +181,7 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
             value={platos}
             onChange={(e) => {
               setPlatos(e.target.value)
-              setError(null)
-              setExito(null)
+              limpiarAvisos()
             }}
             required
           />
@@ -143,8 +201,7 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
             value={total}
             onChange={(e) => {
               setTotal(e.target.value)
-              setError(null)
-              setExito(null)
+              limpiarAvisos()
             }}
             required
           />
@@ -154,6 +211,7 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
       <div className="space-y-1.5 rounded-xl bg-brand-50 px-4 py-3 text-sm">
         <Fila etiqueta="Reserva (reposición)" valor={bs(reserva)} />
         <Fila etiqueta="Costo real de platos" valor={bs(costoReal)} />
+        {precioPromedio !== null && <Fila etiqueta="Venta promedio por plato" valor={bs(precioPromedio)} />}
         <div className="flex items-center justify-between border-t border-brand-200 pt-1.5">
           <span className="font-semibold text-slate-700">Diferencia</span>
           <strong className={diferencia >= 0 ? 'text-emerald-600' : 'text-red-600'}>
@@ -162,9 +220,17 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
         </div>
         <p className="pt-1 text-xs text-slate-500">
           {insumoPlatos
-            ? `${num(platosNum || 0)} platos descontarán del stock de "${insumoPlatos.nombre}" (quedarían ${num(stockRestante)}).`
-            : 'No hay insumo de platos configurado.'}
+            ? delta === 0
+              ? `El stock de "${insumoPlatos.nombre}" no cambia (${num(insumoPlatos.stock_actual)}).`
+              : `${delta > 0 ? 'Se descontarán' : 'Se devolverán'} ${num(Math.abs(delta))} platos de "${insumoPlatos.nombre}" (quedarían ${num(stockRestante)}).`
+            : `No hay insumo "${INSUMO_PLATOS}" configurado.`}
         </p>
+        {insumoPlatos && stockRestante < 0 && (
+          <p className="flex items-start gap-1.5 text-xs font-medium text-red-600">
+            <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            El stock quedaría negativo: revisa si falta registrar una compra.
+          </p>
+        )}
       </div>
 
       {error && (
@@ -180,8 +246,8 @@ export default function FormCierre({ insumos = [], cierres = [], onGuardado }) {
         </p>
       )}
 
-      <button type="submit" className="btn-primary" disabled={guardando}>
-        {guardando ? 'Guardando…' : cierreExistente ? 'Actualizar cierre' : 'Guardar cierre del día'}
+      <button type="submit" className="btn-primary" disabled={guardando || !insumoPlatos}>
+        {guardando ? 'Guardando…' : existente ? 'Actualizar cierre' : 'Guardar cierre del día'}
       </button>
     </form>
   )

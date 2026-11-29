@@ -1,13 +1,19 @@
-import { Outlet, useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useOffline } from '../context/OfflineContext'
 import Navbar from './Navbar'
 import Icono from './Iconos'
+import ErrorBoundary from './ErrorBoundary'
+import PendientesModal from './PendientesModal'
 
 export default function Layout() {
   const { perfil, cerrarSesion } = useAuth()
-  const { online, pendientes, sincronizando, sincronizarAhora, ultimoAviso } = useOffline()
+  const { online, pendientes, conErrores, sincronizando, sincronizarAhora, ultimoAviso } =
+    useOffline()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [verPendientes, setVerPendientes] = useState(false)
 
   const rolTexto =
     perfil?.rol === 'dueno' ? 'Dueño' : perfil?.rol === 'supervisor' ? 'Supervisor' : null
@@ -15,6 +21,12 @@ export default function Layout() {
     rolTexto && rolTexto.toLowerCase() !== String(perfil?.nombre ?? '').toLowerCase()
 
   async function salir() {
+    if (pendientes > 0) {
+      const ok = window.confirm(
+        `Tienes ${pendientes} registro(s) sin enviar. Si cierras sesión ahora se enviarán con la próxima cuenta que inicie sesión en este celular. ¿Cerrar sesión igual?`
+      )
+      if (!ok) return
+    }
     await cerrarSesion()
     navigate('/login', { replace: true })
   }
@@ -47,37 +59,65 @@ export default function Layout() {
         </div>
 
         {!online && (
-          <div className="flex items-center gap-2 bg-amber-100 px-4 py-2 text-xs font-medium text-amber-900">
-            <Icono nombre="nube" className="h-4 w-4" />
-            Sin conexión. Los registros se guardan en el celular y se enviarán solos.
-            {pendientes > 0 && <span className="ml-auto font-bold">{pendientes} pendiente(s)</span>}
-          </div>
-        )}
-
-        {online && pendientes > 0 && (
           <button
             type="button"
-            onClick={sincronizarAhora}
-            disabled={sincronizando}
-            className="flex w-full items-center gap-2 bg-sky-100 px-4 py-2 text-xs font-medium text-sky-900 disabled:opacity-60"
+            onClick={() => setVerPendientes(true)}
+            className="flex w-full items-center gap-2 bg-amber-100 px-4 py-2 text-left text-xs font-medium text-amber-900"
           >
-            <Icono
-              nombre="sincronizar"
-              className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`}
-            />
-            {sincronizando
-              ? 'Sincronizando…'
-              : `${pendientes} registro(s) pendiente(s) · Toca para sincronizar`}
+            <Icono nombre="nube" className="h-4 w-4 shrink-0" />
+            <span>Sin conexión. Los registros se guardan en el celular y se enviarán solos.</span>
+            {pendientes > 0 && <span className="ml-auto shrink-0 font-bold">{pendientes} pendiente(s)</span>}
           </button>
+        )}
+
+        {online && conErrores > 0 && (
+          <button
+            type="button"
+            onClick={() => setVerPendientes(true)}
+            className="flex w-full items-center gap-2 bg-red-100 px-4 py-2 text-left text-xs font-medium text-red-900"
+          >
+            <Icono nombre="alerta" className="h-4 w-4 shrink-0" />
+            <span>
+              {conErrores} registro(s) no se pudieron enviar. Toca para revisarlos.
+            </span>
+          </button>
+        )}
+
+        {online && pendientes > 0 && conErrores === 0 && (
+          <div className="flex w-full items-center gap-2 bg-sky-100 px-4 py-2 text-xs font-medium text-sky-900">
+            <button
+              type="button"
+              onClick={sincronizarAhora}
+              disabled={sincronizando}
+              className="flex flex-1 items-center gap-2 text-left disabled:opacity-60"
+            >
+              <Icono
+                nombre="sincronizar"
+                className={`h-4 w-4 shrink-0 ${sincronizando ? 'animate-spin' : ''}`}
+              />
+              {sincronizando
+                ? 'Sincronizando…'
+                : `${pendientes} registro(s) pendiente(s) · Toca para sincronizar`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setVerPendientes(true)}
+              className="shrink-0 font-bold underline"
+            >
+              Ver
+            </button>
+          </div>
         )}
       </header>
 
       <main className="flex-1 px-4 pb-28 pt-4">
-        <Outlet />
+        <ErrorBoundary clave={pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
 
       {ultimoAviso && (
-        <div className="pb-safe fixed inset-x-4 bottom-20 z-40 mx-auto max-w-lg">
+        <div className="fixed inset-x-4 bottom-20 z-40 mx-auto max-w-lg" role="status" aria-live="polite">
           <div className="flex items-start gap-2 rounded-xl bg-slate-900/95 px-4 py-3 text-sm text-white shadow-lg">
             <Icono nombre="check" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
             <span>{ultimoAviso}</span>
@@ -86,6 +126,7 @@ export default function Layout() {
       )}
 
       <Navbar />
+      <PendientesModal abierto={verPendientes} onCerrar={() => setVerPendientes(false)} />
     </div>
   )
 }

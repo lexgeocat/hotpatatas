@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { mensajeError } from '../lib/errores'
 import { useOffline } from '../context/OfflineContext'
 
 const CONSULTAS = {
@@ -15,13 +16,14 @@ export function useReportes() {
   const [mensual, setMensual] = useState([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
+  const peticion = useRef(0)
 
   const cargar = useCallback(async () => {
     if (!supabase) {
       setCargando(false)
       return
     }
-    setCargando(true)
+    const id = ++peticion.current
     setError(null)
 
     try {
@@ -35,22 +37,29 @@ export function useReportes() {
         )
       )
 
-      if (rDiario.error) throw rDiario.error
-      if (rSemanal.error) throw rSemanal.error
-      if (rMensual.error) throw rMensual.error
+      for (const r of [rDiario, rSemanal, rMensual]) {
+        if (r.error) {
+          r.error.status = r.status
+          throw r.error
+        }
+      }
+      if (id !== peticion.current) return
 
       setDiario(rDiario.data ?? [])
       setSemanal(rSemanal.data ?? [])
       setMensual(rMensual.data ?? [])
     } catch (err) {
-      setError(err.message)
+      if (id === peticion.current) setError(mensajeError(err))
     } finally {
-      setCargando(false)
+      if (id === peticion.current) setCargando(false)
     }
   }, [])
 
   useEffect(() => {
     cargar()
+    return () => {
+      peticion.current += 1
+    }
   }, [cargar, syncVersion])
 
   return { diario, semanal, mensual, cargando, error, recargar: cargar }

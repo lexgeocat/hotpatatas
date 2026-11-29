@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
+import { useAuth } from '../context/AuthContext'
 import { useInsumos } from '../hooks/useInsumos'
 import { useOffline } from '../context/OfflineContext'
 import { bs, num } from '../lib/format'
+import { esInsumoPlatos } from '../lib/constants'
+import { mensajeError } from '../lib/errores'
 import Card from '../components/Card'
 import Icono from '../components/Iconos'
 import Modal from '../components/Modal'
@@ -17,10 +20,19 @@ const VACIO = {
   stock_minimo: '',
 }
 
+const CAMPOS_NUMERICOS = [
+  ['unidades_por_paquete', 'Las unidades por paquete'],
+  ['costo_unitario', 'El costo unitario'],
+  ['precio_reposicion', 'El precio de reposición'],
+  ['stock_minimo', 'El stock mínimo'],
+  ['stock_actual', 'El stock inicial'],
+]
+
 export default function Inventario() {
   const { insumos, cargando, error, desdeCache, guardarInsumo, ajustarStock, eliminarInsumo } =
     useInsumos()
   const { online } = useOffline()
+  const { esDueno } = useAuth() // el rol ahora se usa: solo el dueño crea/edita/borra insumos
 
   const [busqueda, setBusqueda] = useState('')
   const [modalInsumo, setModalInsumo] = useState(false)
@@ -41,13 +53,16 @@ export default function Inventario() {
     () => ({
       total: insumos.length,
       bajos: insumos.filter((i) => Number(i.stock_actual) <= Number(i.stock_minimo ?? 0)).length,
+      // Un stock negativo (error de registro) no debe restar valor al inventario.
       valor: insumos.reduce(
-        (acc, i) => acc + Number(i.stock_actual ?? 0) * Number(i.costo_unitario ?? 0),
+        (acc, i) => acc + Math.max(Number(i.stock_actual ?? 0), 0) * Number(i.costo_unitario ?? 0),
         0
       ),
     }),
     [insumos]
   )
+
+  const editandoPlatos = Boolean(form.id) && esInsumoPlatos(form)
 
   function abrirNuevo() {
     setForm(VACIO)
@@ -76,10 +91,35 @@ export default function Inventario() {
     setErrorForm(null)
   }
 
+  function validar() {
+    const nombre = form.nombre.trim()
+    if (!nombre) return 'El nombre es obligatorio.'
+
+    const repetido = insumos.some(
+      (i) => i.id !== form.id && i.nombre.trim().toLowerCase() === nombre.toLowerCase()
+    )
+    if (repetido) return 'Ya existe un insumo con ese nombre.'
+
+    for (const [campo, etiqueta] of CAMPOS_NUMERICOS) {
+      if (campo === 'stock_actual' && form.id) continue // al editar no se envía
+      const valor = form[campo]
+      if (valor === '') continue
+      const n = Number(valor)
+      if (!Number.isFinite(n) || n < 0) return `${etiqueta} no puede ser negativo.`
+    }
+    if (form.unidades_por_paquete !== '' && Number(form.unidades_por_paquete) < 1) {
+      return 'Las unidades por paquete deben ser al menos 1.'
+    }
+    return null
+  }
+
   async function guardar(evento) {
     evento.preventDefault()
+    if (guardando) return
     setErrorForm(null)
-    if (!form.nombre.trim()) return setErrorForm('El nombre es obligatorio.')
+
+    const problema = validar()
+    if (problema) return setErrorForm(problema)
     if (!online) return setErrorForm('Necesitas internet para crear o editar insumos.')
 
     setGuardando(true)
@@ -88,7 +128,7 @@ export default function Inventario() {
       setModalInsumo(false)
       setMensaje(form.id ? 'Insumo actualizado.' : 'Insumo agregado al inventario.')
     } catch (err) {
-      setErrorForm(err.message ?? 'No se pudo guardar el insumo.')
+      setErrorForm(mensajeError(err, 'No se pudo guardar el insumo.'))
     } finally {
       setGuardando(false)
     }
@@ -96,8 +136,9 @@ export default function Inventario() {
 
   async function aplicarAjuste(evento) {
     evento.preventDefault()
+    if (guardando) return
     setErrorForm(null)
-    const valor = Number(stockNuevo)
+    const valor = stockNuevo === '' ? NaN : Number(stockNuevo)
     if (!Number.isFinite(valor) || valor < 0) {
       return setErrorForm('El stock debe ser un número mayor o igual a 0.')
     }
@@ -112,7 +153,7 @@ export default function Inventario() {
           : 'Stock ajustado correctamente.'
       )
     } catch (err) {
-      setErrorForm(err.message ?? 'No se pudo ajustar el stock.')
+      setErrorForm(mensajeError(err, 'No se pudo ajustar el stock.'))
     } finally {
       setGuardando(false)
     }
@@ -127,9 +168,14 @@ export default function Inventario() {
       await eliminarInsumo(insumo.id)
       setMensaje('Insumo eliminado.')
     } catch (err) {
-      window.alert(err.message ?? 'No se pudo eliminar el insumo.')
+      window.alert(mensajeError(err, 'No se pudo eliminar el insumo.'))
     }
   }
+
+  const valorAjuste = stockNuevo === '' ? NaN : Number(stockNuevo)
+  const deltaAjuste = Number.isFinite(valorAjuste)
+    ? valorAjuste - Number(modalAjuste?.stock_actual ?? 0)
+    : null
 
   return (
     <div className="space-y-4">
@@ -138,14 +184,16 @@ export default function Inventario() {
           <h1 className="text-2xl font-bold text-slate-900">Inventario</h1>
           <p className="text-sm text-slate-500">Stock, costos y alertas de reposición.</p>
         </div>
-        <button
-          type="button"
-          onClick={abrirNuevo}
-          className="flex shrink-0 items-center gap-1 rounded-xl bg-brand-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm"
-        >
-          <Icono nombre="mas" className="h-4 w-4" />
-          Insumo
-        </button>
+        {esDueno && (
+          <button
+            type="button"
+            onClick={abrirNuevo}
+            className="flex shrink-0 items-center gap-1 rounded-xl bg-brand-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm"
+          >
+            <Icono nombre="mas" className="h-4 w-4" />
+            Insumo
+          </button>
+        )}
       </div>
 
       {desdeCache && (
@@ -169,6 +217,7 @@ export default function Inventario() {
         <input
           className="input pl-9"
           placeholder="Buscar insumo…"
+          aria-label="Buscar insumo"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
         />
@@ -192,14 +241,19 @@ export default function Inventario() {
         <Card>
           <p className="text-sm text-slate-500">
             {insumos.length === 0
-              ? 'Todavía no hay insumos. Agrega el primero con el botón "Insumo".'
+              ? esDueno
+                ? 'Todavía no hay insumos. Agrega el primero con el botón "Insumo".'
+                : 'Todavía no hay insumos. Pídele al dueño que agregue el primero.'
               : 'No se encontraron insumos con esa búsqueda.'}
           </p>
         </Card>
       ) : (
         <ul className="space-y-3">
           {filtrados.map((insumo) => {
-            const bajo = Number(insumo.stock_actual) <= Number(insumo.stock_minimo ?? 0)
+            const stock = Number(insumo.stock_actual)
+            const negativo = stock < 0
+            const bajo = stock <= Number(insumo.stock_minimo ?? 0)
+            const deSistema = esInsumoPlatos(insumo)
             return (
               <li key={insumo.id} className="card">
                 <div className="flex items-start justify-between gap-3">
@@ -211,10 +265,12 @@ export default function Inventario() {
                   </div>
                   <span
                     className={`badge shrink-0 ${
-                      bajo ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'
+                      negativo || bajo
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-emerald-100 text-emerald-700'
                     }`}
                   >
-                    {bajo ? 'Stock bajo' : 'OK'}
+                    {negativo ? 'Stock negativo' : bajo ? 'Stock bajo' : 'OK'}
                   </span>
                 </div>
 
@@ -236,22 +292,28 @@ export default function Inventario() {
                     >
                       Ajustar
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => abrirEditar(insumo)}
-                      className="rounded-xl bg-slate-100 p-2 text-slate-600"
-                      aria-label={`Editar ${insumo.nombre}`}
-                    >
-                      <Icono nombre="editar" className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => borrar(insumo)}
-                      className="rounded-xl bg-red-50 p-2 text-red-500"
-                      aria-label={`Borrar ${insumo.nombre}`}
-                    >
-                      <Icono nombre="basura" className="h-4 w-4" />
-                    </button>
+                    {esDueno && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => abrirEditar(insumo)}
+                          className="rounded-xl bg-slate-100 p-2 text-slate-600"
+                          aria-label={`Editar ${insumo.nombre}`}
+                        >
+                          <Icono nombre="editar" className="h-4 w-4" />
+                        </button>
+                        {!deSistema && (
+                          <button
+                            type="button"
+                            onClick={() => borrar(insumo)}
+                            className="rounded-xl bg-red-50 p-2 text-red-500"
+                            aria-label={`Borrar ${insumo.nombre}`}
+                          >
+                            <Icono nombre="basura" className="h-4 w-4" />
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
               </li>
@@ -273,11 +335,17 @@ export default function Inventario() {
             <input
               id="insumo-nombre"
               className="input"
-              placeholder="Platos desechables"
+              placeholder="Pollo"
               value={form.nombre}
               onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+              disabled={editandoPlatos}
               required
             />
+            {editandoPlatos && (
+              <p className="mt-1 text-xs text-slate-500">
+                Este insumo es del sistema: el cierre del día depende de su nombre.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -311,13 +379,15 @@ export default function Inventario() {
               onChange={(v) => setForm({ ...form, precio_reposicion: v })}
               placeholder="0.50"
             />
-            <Campo
-              id="insumo-stock"
-              etiqueta="Stock actual"
-              tipo="number"
-              valor={form.stock_actual}
-              onChange={(v) => setForm({ ...form, stock_actual: v })}
-            />
+            {!form.id && (
+              <Campo
+                id="insumo-stock"
+                etiqueta="Stock inicial"
+                tipo="number"
+                valor={form.stock_actual}
+                onChange={(v) => setForm({ ...form, stock_actual: v })}
+              />
+            )}
             <Campo
               id="insumo-minimo"
               etiqueta="Stock mínimo"
@@ -328,8 +398,9 @@ export default function Inventario() {
           </div>
 
           <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
-            El costo unitario se recalcula automáticamente con cada compra (costo promedio
-            ponderado). El stock actual lo ajustan las compras y los cierres.
+            {form.id
+              ? 'El stock no se edita aquí: cambia con compras y cierres, o con el botón "Ajustar" (conteo físico). El costo unitario también se recalcula con cada compra.'
+              : 'El costo unitario se recalcula automáticamente con cada compra (costo promedio ponderado). Después, el stock lo mueven las compras, los cierres y los ajustes.'}
           </p>
 
           {errorForm && (
@@ -367,6 +438,24 @@ export default function Inventario() {
               onChange={(e) => setStockNuevo(e.target.value)}
               required
             />
+            {deltaAjuste !== null && modalAjuste && (
+              <p className="mt-1 text-xs text-slate-500">
+                Sistema: {num(modalAjuste.stock_actual)} →{' '}
+                <span
+                  className={`font-semibold ${
+                    deltaAjuste === 0
+                      ? 'text-slate-600'
+                      : deltaAjuste > 0
+                        ? 'text-emerald-600'
+                        : 'text-red-600'
+                  }`}
+                >
+                  {deltaAjuste === 0
+                    ? 'sin cambios'
+                    : `${deltaAjuste > 0 ? '+' : '−'}${num(Math.abs(deltaAjuste))}`}
+                </span>
+              </p>
+            )}
           </div>
 
           {errorForm && (

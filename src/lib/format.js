@@ -1,10 +1,12 @@
 const moneda = new Intl.NumberFormat('es-BO', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
+  useGrouping: 'always', // "1.400,00" también para 4 dígitos (es-BO por defecto no agrupa)
 })
 
 const cantidad = new Intl.NumberFormat('es-BO', {
   maximumFractionDigits: 2,
+  useGrouping: 'always',
 })
 
 /** Formatea un monto como "Bs 1.400,00" */
@@ -45,7 +47,7 @@ export function fechaCortaTexto(iso) {
   })
 }
 
-/** "2026-11" -> "nov 2026" */
+/** "2026-11-01" -> "nov 2026" */
 export function mesTexto(iso) {
   if (!iso) return '—'
   const [y, m] = String(iso).slice(0, 10).split('-').map(Number)

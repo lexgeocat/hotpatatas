@@ -1,14 +1,17 @@
 -- ============================================================
---  Foxpatata · Esquema completo para Supabase
+--  Foxpatata · Esquema completo para Supabase  (v2 · robusto)
 --  Ejecutar TODO este archivo en: Supabase → SQL Editor → New query
---  Es idempotente: puedes volver a ejecutarlo sin romper nada.
+--  Es idempotente: puedes volver a ejecutarlo sin romper nada,
+--  también sobre una base creada con la versión anterior.
+--
+--  IMPORTANTE: marca a tu usuario como dueño después de ejecutarlo
+--  (ver sección 7). Sin dueño, nadie podrá crear/editar insumos.
 -- ============================================================
 
 -- ------------------------------------------------------------
 -- 1. TABLAS
 -- ------------------------------------------------------------
 
--- Perfiles ligados al login de Supabase
 create table if not exists perfiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nombre text not null,
@@ -18,12 +21,12 @@ create table if not exists perfiles (
 create table if not exists insumos (
   id bigint generated always as identity primary key,
   nombre text not null unique,
-  unidad text default 'unidad',
-  unidades_por_paquete int default 1,
-  costo_unitario numeric(10,4) default 0,
-  precio_reposicion numeric(10,4) default 0,
-  stock_actual numeric(12,2) default 0,
-  stock_minimo numeric(12,2) default 0
+  unidad text not null default 'unidad',
+  unidades_por_paquete int not null default 1,
+  costo_unitario numeric(10,4) not null default 0,
+  precio_reposicion numeric(10,4) not null default 0,
+  stock_actual numeric(12,2) not null default 0,
+  stock_minimo numeric(12,2) not null default 0
 );
 
 create table if not exists fondos (
@@ -59,29 +62,86 @@ create table if not exists movimientos_inventario (
   cantidad numeric(12,2)
 );
 
+-- Columnas nuevas (para bases creadas con la versión anterior)
+alter table compras add column if not exists client_id uuid;
+alter table fondos add column if not exists client_id uuid;
+alter table fondos add column if not exists usuario_id uuid references auth.users(id) default auth.uid();
+alter table ventas_diarias add column if not exists actualizado_en timestamptz default now();
+alter table movimientos_inventario add column if not exists usuario_id uuid default auth.uid();
+
+-- Normaliza datos antiguos y endurece restricciones
+update insumos set
+  unidad = coalesce(unidad, 'unidad'),
+  unidades_por_paquete = coalesce(unidades_por_paquete, 1),
+  costo_unitario = coalesce(costo_unitario, 0),
+  precio_reposicion = coalesce(precio_reposicion, 0),
+  stock_actual = coalesce(stock_actual, 0),
+  stock_minimo = coalesce(stock_minimo, 0)
+where unidad is null or unidades_por_paquete is null or costo_unitario is null
+   or precio_reposicion is null or stock_actual is null or stock_minimo is null;
+
+alter table insumos
+  alter column unidad set not null,
+  alter column unidades_por_paquete set not null,
+  alter column costo_unitario set not null,
+  alter column precio_reposicion set not null,
+  alter column stock_actual set not null,
+  alter column stock_minimo set not null;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'insumos_valores_validos') then
+    alter table insumos add constraint insumos_valores_validos check (
+      unidades_por_paquete > 0 and costo_unitario >= 0
+      and precio_reposicion >= 0 and stock_minimo >= 0
+    );
+  end if;
+end $$;
+
+-- client_id: idempotencia (un reintento offline nunca duplica una compra/fondo)
+create unique index if not exists uq_compras_client_id on compras (client_id);
+create unique index if not exists uq_fondos_client_id on fondos (client_id);
+
 create index if not exists idx_compras_fecha on compras (fecha desc);
 create index if not exists idx_compras_insumo on compras (insumo_id);
+create index if not exists idx_fondos_fecha on fondos (fecha desc);
 create index if not exists idx_movimientos_insumo on movimientos_inventario (insumo_id);
 create index if not exists idx_ventas_fecha on ventas_diarias (fecha desc);
 
 -- ------------------------------------------------------------
--- 2. AUTOMATIZAR STOCK Y COSTO (triggers y funciones)
+-- 2. ROLES
+-- ------------------------------------------------------------
+
+create or replace function es_dueno() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from perfiles where id = auth.uid() and rol = 'dueno')
+$$;
+
+revoke all on function es_dueno() from public, anon;
+grant execute on function es_dueno() to authenticated;
+
+-- ------------------------------------------------------------
+-- 3. AUTOMATIZAR STOCK Y COSTO (triggers y funciones)
+--    Todas son SECURITY DEFINER: el supervisor no puede tocar las tablas
+--    directamente, solo a través de estas operaciones controladas.
 -- ------------------------------------------------------------
 
 -- Al registrar una compra: sube stock y recalcula costo promedio ponderado
 create or replace function aplicar_compra() returns trigger
-language plpgsql as $$
+language plpgsql security definer set search_path = public as $$
 declare
   i insumos%rowtype;
+  v_base numeric;
 begin
   select * into i from insumos where id = new.insumo_id for update;
   if not found then
     raise exception 'El insumo % no existe', new.insumo_id;
   end if;
 
+  v_base := greatest(i.stock_actual, 0);
+
   update insumos set
-    costo_unitario = (greatest(i.stock_actual, 0) * i.costo_unitario + new.costo_total)
-                     / (greatest(i.stock_actual, 0) + new.unidades),
+    costo_unitario = (v_base * i.costo_unitario + new.costo_total) / (v_base + new.unidades),
     stock_actual = i.stock_actual + new.unidades
   where id = new.insumo_id;
 
@@ -95,15 +155,51 @@ drop trigger if exists trg_compra on compras;
 create trigger trg_compra after insert on compras
 for each row execute function aplicar_compra();
 
+-- El insumo "Platos desechables" es de sistema: el cierre depende de él.
+create or replace function proteger_insumo_platos() returns trigger
+language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then
+    if old.nombre = 'Platos desechables' then
+      raise exception 'El insumo "Platos desechables" es del sistema y no se puede borrar';
+    end if;
+    return old;
+  end if;
+
+  if old.nombre = 'Platos desechables' and new.nombre is distinct from old.nombre then
+    raise exception 'El insumo "Platos desechables" es del sistema y no se puede renombrar';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_proteger_platos on insumos;
+create trigger trg_proteger_platos before update or delete on insumos
+for each row execute function proteger_insumo_platos();
+
 -- Cierre del día: guarda venta, reserva y costo real, descuenta platos.
--- Si el día ya tenía cierre, lo actualiza y ajusta el stock por la diferencia.
+-- Si el día ya tenía cierre, lo actualiza, ajusta el stock por la DIFERENCIA y
+-- conserva los precios con los que se cerró originalmente (no reescribe historia).
+-- Es idempotente: enviar dos veces los mismos datos no vuelve a descontar stock.
 create or replace function registrar_cierre(p_fecha date, p_platos int, p_total numeric)
-returns void language plpgsql as $$
+returns void language plpgsql security definer set search_path = public as $$
 declare
   i insumos%rowtype;
+  v_prev ventas_diarias%rowtype;
+  v_existe boolean;
   v_previos int := 0;
+  v_reserva_u numeric;
+  v_costo_u numeric;
   v_delta int;
 begin
+  if auth.uid() is null then
+    raise exception 'Debes iniciar sesión';
+  end if;
+  if p_fecha is null then
+    raise exception 'La fecha es obligatoria';
+  end if;
+  if p_fecha > (now() at time zone 'America/La_Paz')::date then
+    raise exception 'No se puede registrar un cierre con fecha futura';
+  end if;
   if p_platos is null or p_platos < 0 then
     raise exception 'Los platos vendidos deben ser un número entero mayor o igual a 0';
   end if;
@@ -111,30 +207,43 @@ begin
     raise exception 'El total vendido no puede ser negativo';
   end if;
 
+  -- Se bloquea primero el insumo: serializa todos los cierres y evita
+  -- descuentos dobles si dos dispositivos cierran el mismo día a la vez.
   select * into i from insumos where nombre = 'Platos desechables' for update;
   if not found then
     raise exception 'Falta el insumo "Platos desechables" en el inventario';
   end if;
 
-  select platos_vendidos into v_previos
-  from ventas_diarias
-  where fecha = p_fecha;
+  select * into v_prev from ventas_diarias where fecha = p_fecha for update;
+  v_existe := found;
+  if v_existe then
+    v_previos := v_prev.platos_vendidos;
+  end if;
 
-  v_delta := p_platos - coalesce(v_previos, 0);
+  if v_existe and v_previos > 0 then
+    v_reserva_u := v_prev.reserva / v_previos;
+    v_costo_u := v_prev.costo_real / v_previos;
+  else
+    v_reserva_u := i.precio_reposicion;
+    v_costo_u := i.costo_unitario;
+  end if;
+
+  v_delta := p_platos - v_previos;
 
   insert into ventas_diarias (fecha, platos_vendidos, total_vendido, reserva, costo_real)
   values (p_fecha, p_platos, p_total,
-          p_platos * i.precio_reposicion,
-          p_platos * i.costo_unitario)
+          round(p_platos * v_reserva_u, 2),
+          round(p_platos * v_costo_u, 2))
   on conflict (fecha) do update set
     platos_vendidos = excluded.platos_vendidos,
     total_vendido   = excluded.total_vendido,
     reserva         = excluded.reserva,
-    costo_real      = excluded.costo_real;
-
-  update insumos set stock_actual = stock_actual - v_delta where id = i.id;
+    costo_real      = excluded.costo_real,
+    actualizado_en  = now();
 
   if v_delta <> 0 then
+    update insumos set stock_actual = stock_actual - v_delta where id = i.id;
+
     insert into movimientos_inventario (insumo_id, tipo, cantidad)
     values (i.id, 'consumo', -v_delta);
   end if;
@@ -142,11 +251,14 @@ end $$;
 
 -- Ajuste manual de inventario (conteo físico): deja el stock en el valor indicado
 create or replace function ajustar_stock(p_insumo_id bigint, p_stock_nuevo numeric)
-returns void language plpgsql as $$
+returns void language plpgsql security definer set search_path = public as $$
 declare
   v_actual numeric;
   v_delta numeric;
 begin
+  if auth.uid() is null then
+    raise exception 'Debes iniciar sesión';
+  end if;
   if p_stock_nuevo is null or p_stock_nuevo < 0 then
     raise exception 'El stock debe ser un número mayor o igual a 0';
   end if;
@@ -161,6 +273,9 @@ begin
   end if;
 
   v_delta := p_stock_nuevo - v_actual;
+  if v_delta = 0 then
+    return;
+  end if;
 
   update insumos set stock_actual = p_stock_nuevo where id = p_insumo_id;
 
@@ -168,8 +283,14 @@ begin
   values (p_insumo_id, 'ajuste', v_delta);
 end $$;
 
+-- Por defecto Postgres permite ejecutar funciones a PUBLIC (incluye anon): se cierra.
+revoke all on function registrar_cierre(date, int, numeric) from public, anon;
+revoke all on function ajustar_stock(bigint, numeric) from public, anon;
+grant execute on function registrar_cierre(date, int, numeric) to authenticated;
+grant execute on function ajustar_stock(bigint, numeric) to authenticated;
+
 -- ------------------------------------------------------------
--- 3. VISTAS DE REPORTES
+-- 4. VISTAS DE REPORTES
 -- ------------------------------------------------------------
 
 create or replace view reporte_diario with (security_invoker = true) as
@@ -192,10 +313,34 @@ select date_trunc('month', fecha)::date as mes,
        sum(reserva - costo_real) diferencia
 from ventas_diarias group by 1 order by 1 desc;
 
-grant select on reporte_diario, reporte_semanal, reporte_mensual to authenticated;
+-- Totales históricos calculados en el servidor (sin límites de filas en el cliente).
+-- saldo_disponible = fondos entregados + reserva acumulada − compras.
+-- Si tu operación usa otra regla, cámbiala SOLO aquí.
+create or replace view resumen_general with (security_invoker = true) as
+with f as (select coalesce(sum(monto), 0) as total from fondos),
+     c as (select coalesce(sum(costo_total), 0) as total from compras),
+     v as (
+       select coalesce(sum(total_vendido), 0) as vendido,
+              coalesce(sum(reserva), 0) as reserva,
+              coalesce(sum(costo_real), 0) as costo
+       from ventas_diarias
+     )
+select f.total as total_fondos,
+       c.total as total_compras,
+       v.vendido as total_vendido,
+       v.reserva as reserva_acumulada,
+       v.costo as costo_acumulado,
+       v.reserva - v.costo as diferencia_acumulada,
+       f.total + v.reserva - c.total as saldo_disponible
+from f, c, v;
+
+grant select on reporte_diario, reporte_semanal, reporte_mensual, resumen_general to authenticated;
 
 -- ------------------------------------------------------------
--- 4. SEGURIDAD (RLS) — obligatorio
+-- 5. SEGURIDAD (RLS) — obligatorio
+--    Dueño: todo.  Supervisor: leer, registrar compras/fondos y operar
+--    cierres/ajustes mediante las funciones. No puede editar precios,
+--    crear/borrar insumos ni alterar el historial.
 -- ------------------------------------------------------------
 
 alter table perfiles enable row level security;
@@ -205,32 +350,62 @@ alter table compras enable row level security;
 alter table ventas_diarias enable row level security;
 alter table movimientos_inventario enable row level security;
 
--- MVP: cualquier usuario logueado puede leer/escribir
+-- Elimina las políticas permisivas de la versión anterior
 drop policy if exists "acceso_auth" on insumos;
-create policy "acceso_auth" on insumos for all to authenticated using (true) with check (true);
-
 drop policy if exists "acceso_auth" on fondos;
-create policy "acceso_auth" on fondos for all to authenticated using (true) with check (true);
-
 drop policy if exists "acceso_auth" on compras;
-create policy "acceso_auth" on compras for all to authenticated using (true) with check (true);
-
 drop policy if exists "acceso_auth" on ventas_diarias;
-create policy "acceso_auth" on ventas_diarias for all to authenticated using (true) with check (true);
-
 drop policy if exists "acceso_auth" on movimientos_inventario;
-create policy "acceso_auth" on movimientos_inventario for all to authenticated using (true) with check (true);
-
 drop policy if exists "perfil_propio" on perfiles;
-create policy "perfil_propio" on perfiles for select to authenticated using (true);
 
--- Permisos explícitos (Supabase ya los otorga por defecto, esto es por si acaso)
+-- perfiles
+drop policy if exists "perfiles_select" on perfiles;
+create policy "perfiles_select" on perfiles for select to authenticated
+  using (id = auth.uid() or es_dueno());
+
+-- insumos
+drop policy if exists "insumos_select" on insumos;
+drop policy if exists "insumos_insert" on insumos;
+drop policy if exists "insumos_update" on insumos;
+drop policy if exists "insumos_delete" on insumos;
+create policy "insumos_select" on insumos for select to authenticated using (true);
+create policy "insumos_insert" on insumos for insert to authenticated with check (es_dueno());
+create policy "insumos_update" on insumos for update to authenticated
+  using (es_dueno()) with check (es_dueno());
+create policy "insumos_delete" on insumos for delete to authenticated using (es_dueno());
+
+-- fondos
+drop policy if exists "fondos_select" on fondos;
+drop policy if exists "fondos_insert" on fondos;
+drop policy if exists "fondos_update" on fondos;
+drop policy if exists "fondos_delete" on fondos;
+create policy "fondos_select" on fondos for select to authenticated using (true);
+create policy "fondos_insert" on fondos for insert to authenticated
+  with check (usuario_id = auth.uid());
+create policy "fondos_update" on fondos for update to authenticated
+  using (es_dueno()) with check (es_dueno());
+create policy "fondos_delete" on fondos for delete to authenticated using (es_dueno());
+
+-- compras: solo lectura e inserción (borrar/editar descuadraría el stock; se corrige con un ajuste)
+drop policy if exists "compras_select" on compras;
+drop policy if exists "compras_insert" on compras;
+create policy "compras_select" on compras for select to authenticated using (true);
+create policy "compras_insert" on compras for insert to authenticated
+  with check (usuario_id = auth.uid());
+
+-- ventas_diarias y movimientos: solo lectura directa; se escriben vía funciones/triggers
+drop policy if exists "ventas_select" on ventas_diarias;
+create policy "ventas_select" on ventas_diarias for select to authenticated using (true);
+
+drop policy if exists "movimientos_select" on movimientos_inventario;
+create policy "movimientos_select" on movimientos_inventario for select to authenticated using (true);
+
 grant usage on schema public to authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 
 -- ------------------------------------------------------------
--- 5. DATOS INICIALES
+-- 6. DATOS INICIALES
 -- ------------------------------------------------------------
 
 insert into insumos (nombre, unidades_por_paquete, costo_unitario, precio_reposicion, stock_actual, stock_minimo)
@@ -238,10 +413,9 @@ values ('Platos desechables', 400, 0.41, 0.50, 400, 100)
 on conflict (nombre) do nothing;
 
 -- ------------------------------------------------------------
--- 6. PERFILES DE USUARIO (opcional pero recomendado)
+-- 7. PERFILES DE USUARIO
 -- ------------------------------------------------------------
--- Crea automáticamente un perfil "supervisor" para cada usuario nuevo.
--- Luego, para el dueño, cambia su rol desde el SQL Editor:
+-- Cada usuario nuevo recibe el perfil "supervisor". Marca al dueño con:
 --   update perfiles set rol = 'dueno', nombre = 'Dueño' where id = 'UUID_DEL_DUENO';
 
 create or replace function crear_perfil_nuevo_usuario() returns trigger
@@ -261,7 +435,6 @@ drop trigger if exists trg_nuevo_usuario on auth.users;
 create trigger trg_nuevo_usuario after insert on auth.users
 for each row execute function crear_perfil_nuevo_usuario();
 
--- Rellena perfiles para usuarios que ya existían antes de este script
 insert into perfiles (id, nombre, rol)
 select id,
        coalesce(raw_user_meta_data->>'nombre', split_part(email, '@', 1)),
@@ -270,8 +443,8 @@ from auth.users
 on conflict (id) do nothing;
 
 -- ------------------------------------------------------------
--- 7. VERIFICACIÓN RÁPIDA (opcional)
+-- 8. VERIFICACIÓN RÁPIDA (opcional)
 -- ------------------------------------------------------------
 -- select * from insumos;
--- select * from reporte_diario;
+-- select * from resumen_general;
 -- select id, nombre, rol from perfiles;

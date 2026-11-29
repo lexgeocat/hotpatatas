@@ -1,7 +1,35 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase, supabaseConfigurado } from '../lib/supabase'
 
 const AuthContext = createContext(null)
+
+const PERFIL_KEY = 'foxpatata:perfil'
+
+// El perfil se guarda localmente para mostrar nombre y rol también sin conexión.
+function leerPerfilGuardado(id) {
+  try {
+    const guardado = JSON.parse(localStorage.getItem(PERFIL_KEY) ?? 'null')
+    return guardado?.id === id ? guardado : null
+  } catch {
+    return null
+  }
+}
+
+function guardarPerfil(perfil) {
+  try {
+    localStorage.setItem(PERFIL_KEY, JSON.stringify(perfil))
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
+
+function limpiarPerfil() {
+  try {
+    localStorage.removeItem(PERFIL_KEY)
+  } catch {
+    /* almacenamiento no disponible */
+  }
+}
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
@@ -16,15 +44,24 @@ export function AuthProvider({ children }) {
 
     let activo = true
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!activo) return
-      setSession(data.session ?? null)
-      setCargando(false)
-    })
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!activo) return
+        setSession(data.session ?? null)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (activo) setCargando(false)
+      })
 
+    // Importante: este callback solo actualiza estado (no hace llamadas a Supabase dentro).
     const { data: suscripcion } = supabase.auth.onAuthStateChange((_evento, nuevaSesion) => {
       setSession(nuevaSesion ?? null)
-      if (!nuevaSesion) setPerfil(null)
+      if (!nuevaSesion) {
+        setPerfil(null)
+        limpiarPerfil()
+      }
     })
 
     return () => {
@@ -33,64 +70,84 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // Depende del id, no del objeto session: la renovación del token (cada hora)
+  // crea una sesión nueva y antes provocaba recargar el perfil sin necesidad.
+  const userId = session?.user?.id ?? null
+  const userEmail = session?.user?.email ?? null
+
   useEffect(() => {
-    if (!session?.user || !supabase) {
+    if (!userId || !supabase) {
       setPerfil(null)
       return
     }
 
     let activo = true
-    const usuario = session.user
+    const respaldo = {
+      id: userId,
+      nombre: userEmail?.split('@')[0] ?? 'Usuario',
+      rol: 'supervisor', // nunca se escala privilegios por defecto
+    }
+
+    const guardado = leerPerfilGuardado(userId)
+    if (guardado) setPerfil(guardado)
 
     async function cargarPerfil() {
-      const { data } = await supabase
-        .from('perfiles')
-        .select('id, nombre, rol')
-        .eq('id', usuario.id)
-        .maybeSingle()
-
-      if (!activo) return
-      setPerfil(
-        data ?? {
-          id: usuario.id,
-          nombre: usuario.email?.split('@')[0] ?? 'Usuario',
-          rol: 'supervisor',
+      try {
+        const { data, error } = await supabase
+          .from('perfiles')
+          .select('id, nombre, rol')
+          .eq('id', userId)
+          .maybeSingle()
+        if (error) throw error
+        if (!activo) return
+        if (data) {
+          setPerfil(data)
+          guardarPerfil(data)
+        } else {
+          setPerfil(respaldo)
         }
-      )
+      } catch {
+        if (activo) setPerfil((previo) => previo ?? respaldo)
+      }
     }
 
     cargarPerfil()
     return () => {
       activo = false
     }
-  }, [session])
+  }, [userId, userEmail])
 
-  async function iniciarSesion(email, password) {
+  const iniciarSesion = useCallback(async (email, password) => {
     if (!supabase) throw new Error('Supabase no está configurado')
     const { error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
-  }
+  }, [])
 
-  async function cerrarSesion() {
+  const cerrarSesion = useCallback(async () => {
+    limpiarPerfil()
     if (!supabase) return
-    await supabase.auth.signOut()
-  }
+    try {
+      await supabase.auth.signOut()
+    } catch {
+      // Sin conexión: igual se descarta la sesión local.
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+    }
+  }, [])
 
-  return (
-    <AuthContext.Provider
-      value={{
-        session,
-        usuario: session?.user ?? null,
-        perfil,
-        esDueno: perfil?.rol === 'dueno',
-        cargando,
-        iniciarSesion,
-        cerrarSesion,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const valor = useMemo(
+    () => ({
+      session,
+      usuario: session?.user ?? null,
+      perfil,
+      esDueno: perfil?.rol === 'dueno',
+      cargando,
+      iniciarSesion,
+      cerrarSesion,
+    }),
+    [session, perfil, cargando, iniciarSesion, cerrarSesion]
   )
+
+  return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {
