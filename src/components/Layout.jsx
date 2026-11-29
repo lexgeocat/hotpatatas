@@ -1,18 +1,17 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useOffline } from '../context/OfflineContext'
-import Navbar from './Navbar'
-import Icono from './Iconos'
-import ErrorBoundary from './ErrorBoundary'
-import PendientesModal from './PendientesModal'
-import { useEffect, useState } from 'react'
 import {
   activarBiometria,
   biometriaActiva,
   biometriaDisponible,
   desactivarBiometria,
 } from '../lib/biometria'
+import Navbar from './Navbar'
+import Icono from './Iconos'
+import ErrorBoundary from './ErrorBoundary'
+import PendientesModal from './PendientesModal'
 
 export default function Layout() {
   const { perfil, usuario, cerrarSesion } = useAuth()
@@ -76,8 +75,8 @@ export default function Layout() {
                 aria-pressed={bioActiva}
                 aria-label={bioActiva ? 'Desactivar huella o rostro' : 'Activar huella o rostro'}
                 className={`rounded-xl border p-2 ${bioActiva
-                    ? 'border-brand-500 bg-brand-500 text-white'
-                    : 'border-brand-200 bg-white text-slate-600'
+                  ? 'border-brand-500 bg-brand-500 text-white'
+                  : 'border-brand-200 bg-white text-slate-600'
                   }`}
               >
                 <Icono nombre="huella" className="h-4 w-4" />
