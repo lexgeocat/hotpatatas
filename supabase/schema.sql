@@ -225,6 +225,12 @@ begin
   -- descuentos dobles si dos dispositivos cierran el mismo día a la vez.
   select * into i from insumos where nombre = 'Platos desechables' for update;
   if not found then
+    insert into insumos (nombre, unidades_por_paquete, costo_unitario, precio_reposicion, stock_actual, stock_minimo)
+    values ('Platos desechables', 400, 0.41, 0.50, 400, 100)
+    on conflict (nombre) do nothing;
+    select * into i from insumos where nombre = 'Platos desechables' for update;
+  end if;
+  if not found then
     raise exception 'Falta el insumo "Platos desechables" en el inventario';
   end if;
 
