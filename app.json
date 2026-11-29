@@ -8,7 +8,6 @@
     "scheme": "inventario-restaurante",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/ios-icon.png",
       "bundleIdentifier": "com.inventariorestaurante.app"
     },
     "android": {
