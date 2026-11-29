@@ -39,7 +39,7 @@ export default function Inventario() {
   const { insumos, cargando, error, desdeCache, guardarInsumo, ajustarStock, eliminarInsumo } =
     useInsumos()
   const { online } = useOffline()
-  const { esDueno } = useAuth() // solo el dueño crea/edita/borra insumos
+  const { esAdmin } = useAuth() // solo el dueño crea/edita/borra insumos
 
   const [busqueda, setBusqueda] = useState('')
   const [modalInsumo, setModalInsumo] = useState(false)
@@ -231,7 +231,7 @@ export default function Inventario() {
           <h1 className="text-2xl font-bold text-slate-900">Inventario</h1>
           <p className="text-sm text-slate-500">Stock, costos y alertas de reposición.</p>
         </div>
-        {esDueno && (
+        {esAdmin && (
           <button
             type="button"
             onClick={abrirNuevo}
@@ -288,7 +288,7 @@ export default function Inventario() {
         <Card>
           <p className="text-sm text-slate-500">
             {insumos.length === 0
-              ? esDueno
+              ? esAdmin
                 ? 'Todavía no hay insumos. Agrega el primero con el botón "Insumo".'
                 : 'Todavía no hay insumos. Pídele al dueño que agregue el primero.'
               : 'No se encontraron insumos con esa búsqueda.'}
@@ -347,7 +347,7 @@ export default function Inventario() {
                     >
                       Ajustar
                     </button>
-                    {esDueno && (
+                    {esAdmin && (
                       <>
                         <button
                           type="button"
@@ -590,3 +590,4 @@ function Campo({ id, etiqueta, valor, onChange, tipo = 'text', placeholder }) {
     </div>
   )
 }
+

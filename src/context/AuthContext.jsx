@@ -139,7 +139,7 @@ export function AuthProvider({ children }) {
       session,
       usuario: session?.user ?? null,
       perfil,
-      esDueno: perfil?.rol === 'dueno',
+      esAdmin: perfil?.rol === 'admin',
       cargando,
       iniciarSesion,
       cerrarSesion,
@@ -155,3 +155,4 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth debe usarse dentro de AuthProvider')
   return ctx
 }
+

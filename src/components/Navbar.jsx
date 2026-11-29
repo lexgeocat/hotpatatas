@@ -12,10 +12,10 @@ export const ENLACES = [
 ]
 
 export default function Navbar() {
-  const { esDueno } = useAuth()
+  const { esAdmin } = useAuth()
   // Para el dueño, la pantalla de inicio es el Panel (supervisión), no el resumen operativo.
   const enlaces = ENLACES.map((e) =>
-    e.a === '/' && esDueno ? { ...e, texto: 'Panel', icono: 'panel' } : e
+    e.a === '/' && esAdmin ? { ...e, texto: 'Panel', icono: 'panel' } : e
   )
 
   return (
@@ -49,3 +49,4 @@ export default function Navbar() {
     </nav>
   )
 }
+

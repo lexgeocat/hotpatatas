@@ -15,8 +15,13 @@
 create table if not exists perfiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nombre text not null,
-  rol text not null check (rol in ('dueno','supervisor'))
+  rol text not null check (rol in ('admin','supervisor'))
 );
+
+-- Migración: renombra el rol antiguo 'dueno' a 'admin' y actualiza la restricción
+update perfiles set rol = 'admin' where rol = 'dueno';
+alter table perfiles drop constraint if exists perfiles_rol_check;
+alter table perfiles add constraint perfiles_rol_check check (rol in ('admin','supervisor'));
 
 create table if not exists insumos (
   id bigint generated always as identity primary key,
@@ -122,13 +127,14 @@ create index if not exists idx_ventas_fecha on ventas_diarias (fecha desc);
 -- 2. ROLES
 -- ------------------------------------------------------------
 
-create or replace function es_dueno() returns boolean
+drop function if exists es_dueno();
+create or replace function es_admin() returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from perfiles where id = auth.uid() and rol = 'dueno')
+  select exists (select 1 from perfiles where id = auth.uid() and rol = 'admin')
 $$;
 
-revoke all on function es_dueno() from public, anon;
-grant execute on function es_dueno() to authenticated;
+revoke all on function es_admin() from public, anon;
+grant execute on function es_admin() to authenticated;
 
 -- ------------------------------------------------------------
 -- 3. AUTOMATIZAR STOCK Y COSTO (triggers y funciones)
@@ -170,13 +176,13 @@ create or replace function proteger_insumo_platos() returns trigger
 language plpgsql as $$
 begin
   if tg_op = 'DELETE' then
-    if old.nombre = 'Platos desechables' then
+    if old.nombre = 'Platos desechables' and auth.uid() is not null and not es_admin() then
       raise exception 'El insumo "Platos desechables" es del sistema y no se puede borrar';
     end if;
     return old;
   end if;
 
-  if old.nombre = 'Platos desechables' and new.nombre is distinct from old.nombre then
+  if old.nombre = 'Platos desechables' and new.nombre is distinct from old.nombre and auth.uid() is not null and not es_admin() then
     raise exception 'El insumo "Platos desechables" es del sistema y no se puede renombrar';
   end if;
   return new;
@@ -403,7 +409,7 @@ drop policy if exists "perfil_propio" on perfiles;
 -- perfiles
 drop policy if exists "perfiles_select" on perfiles;
 create policy "perfiles_select" on perfiles for select to authenticated
-  using (id = auth.uid() or es_dueno());
+  using (id = auth.uid() or es_admin());
 
 -- insumos
 drop policy if exists "insumos_select" on insumos;
@@ -411,10 +417,10 @@ drop policy if exists "insumos_insert" on insumos;
 drop policy if exists "insumos_update" on insumos;
 drop policy if exists "insumos_delete" on insumos;
 create policy "insumos_select" on insumos for select to authenticated using (true);
-create policy "insumos_insert" on insumos for insert to authenticated with check (es_dueno());
+create policy "insumos_insert" on insumos for insert to authenticated with check (es_admin());
 create policy "insumos_update" on insumos for update to authenticated
-  using (es_dueno()) with check (es_dueno());
-create policy "insumos_delete" on insumos for delete to authenticated using (es_dueno());
+  using (es_admin()) with check (es_admin());
+create policy "insumos_delete" on insumos for delete to authenticated using (es_admin());
 
 -- fondos
 drop policy if exists "fondos_select" on fondos;
@@ -425,8 +431,8 @@ create policy "fondos_select" on fondos for select to authenticated using (true)
 create policy "fondos_insert" on fondos for insert to authenticated
   with check (usuario_id = auth.uid());
 create policy "fondos_update" on fondos for update to authenticated
-  using (es_dueno()) with check (es_dueno());
-create policy "fondos_delete" on fondos for delete to authenticated using (es_dueno());
+  using (es_admin()) with check (es_admin());
+create policy "fondos_delete" on fondos for delete to authenticated using (es_admin());
 
 -- compras: solo lectura e inserción (borrar/editar descuadraría el stock; se corrige con un ajuste)
 drop policy if exists "compras_select" on compras;
@@ -458,7 +464,7 @@ on conflict (nombre) do nothing;
 -- 7. PERFILES DE USUARIO
 -- ------------------------------------------------------------
 -- Cada usuario nuevo recibe el perfil "supervisor". Marca al dueño con:
---   update perfiles set rol = 'dueno', nombre = 'Dueño' where id = 'UUID_DEL_DUENO';
+--   update perfiles set rol = 'admin', nombre = 'Dueño' where id = 'UUID_DEL_DUENO';
 
 create or replace function crear_perfil_nuevo_usuario() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -490,3 +496,4 @@ on conflict (id) do nothing;
 -- select * from insumos;
 -- select * from resumen_general;
 -- select id, nombre, rol from perfiles;
+
