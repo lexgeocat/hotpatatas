@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { biometriaActiva, verificarBiometria } from '../lib/biometria'
+import {
+    biometriaActiva,
+    estaDesbloqueado,
+    marcarDesbloqueado,
+    verificarBiometria,
+} from '../lib/biometria'
 import Icono from './Iconos'
 
 const RELOCK_MS = 15_000 // se vuelve a bloquear tras 15 s en segundo plano
-export const EVENTO_BLOQUEAR = 'foxpatata:bloquear'
 
 export default function BloqueoBiometrico({ children }) {
     const { usuario, cerrarSesion } = useAuth()
     const userId = usuario?.id
-    const [bloqueado, setBloqueado] = useState(() => biometriaActiva(userId))
+    const [bloqueado, setBloqueado] = useState(() => biometriaActiva(userId) && !estaDesbloqueado())
     const [verificando, setVerificando] = useState(false)
     const oculta = useRef(null)
     const enCurso = useRef(false)
@@ -21,22 +25,16 @@ export default function BloqueoBiometrico({ children }) {
         const ok = await verificarBiometria(userId)
         enCurso.current = false
         setVerificando(false)
-        if (ok) setBloqueado(false)
+        if (ok) {
+            marcarDesbloqueado()
+            setBloqueado(false)
+        }
     }, [userId])
 
-    // Pide la huella automáticamente al abrir o al bloquear.
+    // Pide la huella automáticamente al abrir o al volver a bloquear.
     useEffect(() => {
         if (bloqueado) desbloquear()
     }, [bloqueado, desbloquear])
-
-    // Bloqueo manual (botón "Bloquear" del encabezado).
-    useEffect(() => {
-        const alBloquear = () => {
-            if (biometriaActiva(userId)) setBloqueado(true)
-        }
-        window.addEventListener(EVENTO_BLOQUEAR, alBloquear)
-        return () => window.removeEventListener(EVENTO_BLOQUEAR, alBloquear)
-    }, [userId])
 
     // Bloqueo automático al volver de segundo plano.
     useEffect(() => {
