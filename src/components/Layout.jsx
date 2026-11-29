@@ -12,6 +12,7 @@ import Navbar from './Navbar'
 import Icono from './Iconos'
 import ErrorBoundary from './ErrorBoundary'
 import PendientesModal from './PendientesModal'
+import { EVENTO_BLOQUEAR } from './BloqueoBiometrico'
 
 export default function Layout() {
   const { perfil, usuario, cerrarSesion } = useAuth()
@@ -42,6 +43,11 @@ export default function Layout() {
   }
 
   async function salir() {
+    // Con huella activa, "Salir" solo bloquea: la sesión sigue guardada
+    if (bioActiva) {
+      window.dispatchEvent(new Event(EVENTO_BLOQUEAR))
+      return
+    }
     if (pendientes > 0) {
       const ok = window.confirm(
         `Tienes ${pendientes} registro(s) sin enviar. Si cierras sesión ahora se enviarán con la próxima cuenta que inicie sesión en este celular. ¿Cerrar sesión igual?`
@@ -74,8 +80,8 @@ export default function Layout() {
                 aria-pressed={bioActiva}
                 aria-label={bioActiva ? 'Desactivar huella o rostro' : 'Activar huella o rostro'}
                 className={`rounded-xl border p-2 ${bioActiva
-                    ? 'border-brand-500 bg-brand-500 text-white'
-                    : 'border-brand-200 bg-white text-slate-600'
+                  ? 'border-brand-500 bg-brand-500 text-white'
+                  : 'border-brand-200 bg-white text-slate-600'
                   }`}
               >
                 <Icono nombre="huella" className="h-4 w-4" />
@@ -85,10 +91,10 @@ export default function Layout() {
               type="button"
               onClick={salir}
               className="flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600"
-              aria-label="Cerrar sesión"
+              aria-label={bioActiva ? 'Bloquear app' : 'Cerrar sesión'}
             >
               <Icono nombre="salir" className="h-4 w-4" />
-              Salir
+              {bioActiva ? 'Bloquear' : 'Salir'}
             </button>
           </div>
         </div>

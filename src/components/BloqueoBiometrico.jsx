@@ -3,7 +3,8 @@ import { useAuth } from '../context/AuthContext'
 import { biometriaActiva, verificarBiometria } from '../lib/biometria'
 import Icono from './Iconos'
 
-const RELOCK_MS = 60_000 // se vuelve a bloquear tras 1 min en segundo plano
+const RELOCK_MS = 15_000 // se vuelve a bloquear tras 15 s en segundo plano
+export const EVENTO_BLOQUEAR = 'foxpatata:bloquear'
 
 export default function BloqueoBiometrico({ children }) {
     const { usuario, cerrarSesion } = useAuth()
@@ -11,21 +12,33 @@ export default function BloqueoBiometrico({ children }) {
     const [bloqueado, setBloqueado] = useState(() => biometriaActiva(userId))
     const [verificando, setVerificando] = useState(false)
     const oculta = useRef(null)
+    const enCurso = useRef(false)
 
     const desbloquear = useCallback(async () => {
-        if (verificando) return
+        if (enCurso.current) return
+        enCurso.current = true
         setVerificando(true)
         const ok = await verificarBiometria(userId)
+        enCurso.current = false
         setVerificando(false)
         if (ok) setBloqueado(false)
-    }, [userId, verificando])
+    }, [userId])
 
-    // Intenta desbloquear solo al abrir (en algunos celulares exige tocar el botón).
+    // Pide la huella automáticamente al abrir o al bloquear.
     useEffect(() => {
         if (bloqueado) desbloquear()
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [bloqueado])
+    }, [bloqueado, desbloquear])
 
+    // Bloqueo manual (botón "Bloquear" del encabezado).
+    useEffect(() => {
+        const alBloquear = () => {
+            if (biometriaActiva(userId)) setBloqueado(true)
+        }
+        window.addEventListener(EVENTO_BLOQUEAR, alBloquear)
+        return () => window.removeEventListener(EVENTO_BLOQUEAR, alBloquear)
+    }, [userId])
+
+    // Bloqueo automático al volver de segundo plano.
     useEffect(() => {
         const alCambiar = () => {
             if (document.visibilityState === 'hidden') {
@@ -51,16 +64,16 @@ export default function BloqueoBiometrico({ children }) {
                         🍗
                     </span>
                     <div>
-                        <h1 className="text-xl font-bold text-slate-900">Foxpatata bloqueada</h1>
+                        <h1 className="text-xl font-bold text-slate-900">Foxpatata</h1>
                         <p className="mt-1 text-sm text-slate-500">Usa tu huella o rostro para entrar.</p>
                     </div>
                     <div className="flex w-full max-w-xs flex-col gap-2">
                         <button type="button" className="btn-primary" onClick={desbloquear} disabled={verificando}>
                             <Icono nombre="huella" className="h-5 w-5" />
-                            {verificando ? 'Verificando…' : 'Desbloquear'}
+                            {verificando ? 'Verificando…' : 'Entrar con huella'}
                         </button>
                         <button type="button" className="btn-secondary" onClick={cerrarSesion}>
-                            Cerrar sesión
+                            Usar otra cuenta
                         </button>
                     </div>
                 </div>
