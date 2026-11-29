@@ -149,11 +149,6 @@ export function useInsumos() {
   async function eliminarInsumo(id) {
     if (!supabase) throw new Error('Supabase no está configurado')
 
-    const insumo = insumos.find((i) => i.id === id)
-    if (esInsumoPlatos(insumo)) {
-      throw new Error('"Platos desechables" es un insumo del sistema y no se puede borrar.')
-    }
-
     const {
       data,
       error: errorBorrado,
