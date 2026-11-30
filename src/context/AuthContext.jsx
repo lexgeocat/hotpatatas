@@ -119,10 +119,11 @@ export function AuthProvider({ children }) {
 
   const iniciarSesion = useCallback(async (email, password) => {
     if (!supabase) throw new Error('Supabase no está configurado')
+    // Antes de pedir la sesión: entrar con contraseña ya es una verificación.
+    // Así el bloqueo nunca aparece justo después de iniciar sesión.
+    marcarDesbloqueado()
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
-    // Entrar con contraseña ya es una verificación: no se pide la huella otra vez.
-    marcarDesbloqueado()
     // Si entra otra cuenta distinta a la de la huella guardada, se descarta esa huella.
     if (!biometriaActiva(data.user?.id)) desactivarBiometria()
   }, [])

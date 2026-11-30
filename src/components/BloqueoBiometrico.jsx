@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useOffline } from '../context/OfflineContext'
 import {
@@ -21,7 +29,7 @@ export default function BloqueoBiometrico({ children }) {
     const { pendientes } = useOffline()
     const userId = usuario?.id
 
-    // auto: ¿pedir la huella solo? Sí al abrir la app; no cuando el usuario toca "Salir".
+    // auto: ¿pedir la huella sola? Sí al abrir la app; no cuando el usuario toca "Salir".
     const [bloqueo, setBloqueo] = useState(() => ({
         activo: biometriaActiva(userId) && !estaDesbloqueado(),
         auto: true,
@@ -36,19 +44,25 @@ export default function BloqueoBiometrico({ children }) {
         enCurso.current = true
         setVerificando(true)
         setMensaje(null)
-        const ok = await verificarBiometria(userId)
-        enCurso.current = false
-        setVerificando(false)
-        if (ok) {
-            marcarDesbloqueado()
-            setBloqueo({ activo: false, auto: true })
-        } else {
-            setMensaje('No se pudo verificar tu huella o rostro. Inténtalo de nuevo.')
+        try {
+            const ok = await verificarBiometria(userId)
+            if (ok) {
+                marcarDesbloqueado()
+                setBloqueo({ activo: false, auto: true })
+            } else {
+                setMensaje('No se pudo verificar tu huella o rostro. Inténtalo de nuevo.')
+            }
+        } finally {
+            enCurso.current = false
+            setVerificando(false)
         }
     }, [userId])
 
     const bloquear = useCallback(() => {
-        if (biometriaActiva(userId)) setBloqueo({ activo: true, auto: false })
+        if (biometriaActiva(userId)) {
+            setMensaje(null)
+            setBloqueo({ activo: true, auto: false })
+        }
     }, [userId])
 
     // Al abrir la app (o volver tras un rato) pide la huella automáticamente.

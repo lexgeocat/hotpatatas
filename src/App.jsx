@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { OfflineProvider } from './context/OfflineContext'
 import ErrorBoundary from './components/ErrorBoundary'
+import BloqueoBiometrico from './components/BloqueoBiometrico'
 import Layout from './components/Layout'
 import Login from './pages/Login'
 import Panel from './pages/Panel'
@@ -10,7 +11,6 @@ import Compras from './pages/Compras'
 import Ventas from './pages/Ventas'
 import Inventario from './pages/Inventario'
 import Fondos from './pages/Fondos'
-import BloqueoBiometrico from './components/BloqueoBiometrico'
 
 // Reportes (y recharts) se cargan solo cuando se abren, para que la app
 // arranque rápido en el celular. Si el chunk falla, el ErrorBoundary del Layout lo captura.
@@ -45,7 +45,9 @@ export default function App() {
               <Route
                 element={
                   <RutaProtegida>
-                    <Layout />
+                    <BloqueoBiometrico>
+                      <Layout />
+                    </BloqueoBiometrico>
                   </RutaProtegida>
                 }
               >
@@ -68,15 +70,6 @@ export default function App() {
                     </Suspense>
                   }
                 />
-                <Route
-                  element={
-                    <RutaProtegida>
-                      <BloqueoBiometrico>
-                        <Layout />
-                      </BloqueoBiometrico>
-                    </RutaProtegida>
-                  }
-                ></Route>
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

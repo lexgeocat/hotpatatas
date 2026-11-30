@@ -8,11 +8,11 @@ import {
   biometriaDisponible,
   desactivarBiometria,
 } from '../lib/biometria'
+import { useBloqueo } from './BloqueoBiometrico'
 import Navbar from './Navbar'
 import Icono from './Iconos'
 import ErrorBoundary from './ErrorBoundary'
 import PendientesModal from './PendientesModal'
-import { useBloqueo } from './BloqueoBiometrico'
 
 export default function Layout() {
   const { perfil, usuario, cerrarSesion } = useAuth()
@@ -44,20 +44,25 @@ export default function Layout() {
   }
 
   async function salir() {
-    // Con huella activa, "Salir" bloquea la app: la sesión queda guardada y se entra con huella.
-    if (bioActiva) {
-      bloquear()
-      return
+    try {
+      // Con huella activa, "Salir" bloquea la app: la sesión queda guardada y se entra con huella.
+      if (bioActiva) {
+        bloquear()
+        return
+      }
+      if (pendientes > 0) {
+        const ok = window.confirm(
+          `Tienes ${pendientes} registro(s) sin enviar. Si cierras sesión ahora se enviarán con la próxima cuenta que inicie sesión en este celular. ¿Cerrar sesión igual?`
+        )
+        if (!ok) return
+      }
+      await cerrarSesion()
+      navigate('/login', { replace: true })
+    } catch {
+      window.location.assign('/login')
     }
-    if (pendientes > 0) {
-      const ok = window.confirm(
-        `Tienes ${pendientes} registro(s) sin enviar. Si cierras sesión ahora se enviarán con la próxima cuenta que inicie sesión en este celular. ¿Cerrar sesión igual?`
-      )
-      if (!ok) return
-    }
-    await cerrarSesion()
-    navigate('/login', { replace: true })
   }
+
   return (
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col">
       <header className="pt-safe sticky top-0 z-20 border-b border-brand-100 bg-brand-50/90 backdrop-blur">
@@ -80,8 +85,8 @@ export default function Layout() {
                 aria-pressed={bioActiva}
                 aria-label={bioActiva ? 'Desactivar huella o rostro' : 'Activar huella o rostro'}
                 className={`rounded-xl border p-2 ${bioActiva
-                  ? 'border-brand-500 bg-brand-500 text-white'
-                  : 'border-brand-200 bg-white text-slate-600'
+                    ? 'border-brand-500 bg-brand-500 text-white'
+                    : 'border-brand-200 bg-white text-slate-600'
                   }`}
               >
                 <Icono nombre="huella" className="h-4 w-4" />
