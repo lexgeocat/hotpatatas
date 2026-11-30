@@ -1,15 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase, supabaseConfigurado } from '../lib/supabase'
-import { esErrorDeRed } from '../lib/errores'
-import {
-  biometriaActiva,
-  borrarRefreshToken,
-  desactivarBiometria,
-  guardarRefreshToken,
-  marcarDesbloqueado,
-  sesionGuardada,
-  verificarBiometria,
-} from '../lib/biometria'
+import { biometriaActiva, desactivarBiometria, marcarDesbloqueado } from '../lib/biometria'
 
 const AuthContext = createContext(null)
 
@@ -80,6 +71,8 @@ export function AuthProvider({ children }) {
     }
   }, [])
 
+  // Depende del id, no del objeto session: la renovación del token (cada hora)
+  // crea una sesión nueva y antes provocaba recargar el perfil sin necesidad.
   const userId = session?.user?.id ?? null
   const userEmail = session?.user?.email ?? null
 
@@ -126,47 +119,15 @@ export function AuthProvider({ children }) {
 
   const iniciarSesion = useCallback(async (email, password) => {
     if (!supabase) throw new Error('Supabase no está configurado')
-    marcarDesbloqueado() // entrar con contraseña ya es una verificación: no pedir huella otra vez
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
     if (error) throw error
+    // Entrar con contraseña ya es una verificación: no se pide la huella otra vez.
+    marcarDesbloqueado()
     // Si entra otra cuenta distinta a la de la huella guardada, se descarta esa huella.
     if (!biometriaActiva(data.user?.id)) desactivarBiometria()
   }, [])
 
-  /** Entra desde el login con huella/rostro usando la sesión guardada al tocar "Salir". */
-  const iniciarConBiometria = useCallback(async () => {
-    if (!supabase) throw new Error('Supabase no está configurado')
-    const guardado = sesionGuardada()
-    if (!guardado) throw new Error('No hay sesión guardada. Entra con tu correo y contraseña.')
-
-    const ok = await verificarBiometria()
-    if (!ok) throw new Error('No se pudo verificar tu huella o rostro.')
-
-    marcarDesbloqueado()
-    const { data, error } = await supabase.auth.refreshSession({
-      refresh_token: guardado.refreshToken,
-    })
-    if (error || !data?.session) {
-      if (error && esErrorDeRed(error)) {
-        throw new Error('Sin conexión con el servidor. Revisa tu internet e inténtalo de nuevo.')
-      }
-      borrarRefreshToken()
-      throw new Error('La sesión guardada venció. Entra con tu correo y contraseña.')
-    }
-    borrarRefreshToken() // el token ya se usó; se guardará uno nuevo al volver a tocar "Salir"
-  }, [])
-
-  /** "Salir" con huella activa: guarda la sesión, la quita de este celular y deja el login con huella. */
-  const salirConBiometria = useCallback(async () => {
-    if (!supabase) return
-    const { data } = await supabase.auth.getSession()
-    guardarRefreshToken(data.session?.refresh_token)
-    limpiarPerfil()
-    // scope 'local': cierra solo en este celular y NO invalida el token guardado.
-    await supabase.auth.signOut({ scope: 'local' }).catch(() => { })
-  }, [])
-
-  /** Cierre real: borra también la huella. */
+  /** Cierre real de sesión (también borra la huella de este celular). */
   const cerrarSesion = useCallback(async () => {
     limpiarPerfil()
     desactivarBiometria()
@@ -186,11 +147,9 @@ export function AuthProvider({ children }) {
       perfil,
       cargando,
       iniciarSesion,
-      iniciarConBiometria,
-      salirConBiometria,
       cerrarSesion,
     }),
-    [session, perfil, cargando, iniciarSesion, iniciarConBiometria, salirConBiometria, cerrarSesion]
+    [session, perfil, cargando, iniciarSesion, cerrarSesion]
   )
 
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>

@@ -12,9 +12,11 @@ import Navbar from './Navbar'
 import Icono from './Iconos'
 import ErrorBoundary from './ErrorBoundary'
 import PendientesModal from './PendientesModal'
+import { useBloqueo } from './BloqueoBiometrico'
 
 export default function Layout() {
-  const { perfil, usuario, cerrarSesion, salirConBiometria } = useAuth()
+  const { perfil, usuario, cerrarSesion } = useAuth()
+  const { bloquear } = useBloqueo()
   const { online, pendientes, conErrores, sincronizando, sincronizarAhora, ultimoAviso } =
     useOffline()
   const navigate = useNavigate()
@@ -42,10 +44,9 @@ export default function Layout() {
   }
 
   async function salir() {
-    // Con huella activa: guarda la sesión y va al login, donde aparece "Entrar con huella"
+    // Con huella activa, "Salir" bloquea la app: la sesión queda guardada y se entra con huella.
     if (bioActiva) {
-      await salirConBiometria()
-      navigate('/login', { replace: true })
+      bloquear()
       return
     }
     if (pendientes > 0) {

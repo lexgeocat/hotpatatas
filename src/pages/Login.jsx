@@ -1,43 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { sesionGuardada } from '../lib/biometria'
 import { supabaseConfigurado } from '../lib/supabase'
 import Icono from '../components/Iconos'
 
 export default function Login() {
-  const { session, iniciarSesion, iniciarConBiometria } = useAuth()
+  const { session, iniciarSesion } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [verClave, setVerClave] = useState(false)
   const [error, setError] = useState(null)
   const [enviando, setEnviando] = useState(false)
-  const [bioLista] = useState(() => Boolean(sesionGuardada()))
-  const [bioCargando, setBioCargando] = useState(false)
-  const intentoAuto = useRef(false)
-
-  async function entrarConHuella() {
-    if (bioCargando) return
-    setError(null)
-    setBioCargando(true)
-    try {
-      await iniciarConBiometria()
-      navigate('/', { replace: true })
-    } catch (err) {
-      setError(err?.message || 'No se pudo entrar con huella.')
-    } finally {
-      setBioCargando(false)
-    }
-  }
-
-  // Si hay huella guardada, la pide sola al abrir el login.
-  useEffect(() => {
-    if (!bioLista || intentoAuto.current) return
-    intentoAuto.current = true
-    entrarConHuella()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   if (session) return <Navigate to="/" replace />
 
@@ -107,21 +81,6 @@ export default function Login() {
           Inventario, compras y cierres del restaurante
         </p>
       </div>
-
-      {bioLista && (
-        <div className="mb-4 space-y-3">
-          <button
-            type="button"
-            className="btn-primary py-4"
-            onClick={entrarConHuella}
-            disabled={bioCargando}
-          >
-            <Icono nombre="huella" className="h-6 w-6" />
-            {bioCargando ? 'Verificando…' : 'Entrar con huella'}
-          </button>
-          <p className="text-center text-xs text-slate-500">o entra con tu correo y contraseña</p>
-        </div>
-      )}
 
       <form onSubmit={enviar} className="card space-y-4">
         <div>
