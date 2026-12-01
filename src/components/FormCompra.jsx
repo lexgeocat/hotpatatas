@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useOffline } from '../context/OfflineContext'
-import { bs, bsUnidad, hoyISO, num } from '../lib/format'
+import { bsUnidad, hoyISO, num } from '../lib/format'
 import { enviarOEncolar, nuevoId } from '../lib/offline'
 import { mensajeError } from '../lib/errores'
 import Icono from './Iconos'
@@ -9,8 +9,9 @@ import Icono from './Iconos'
 const formVacio = (fecha = hoyISO(), insumoId = '') => ({
   fecha,
   insumoId,
-  cantidad: insumoId ? '1' : '', // con un atajo "Comprar ahora" se propone 1 paquete
+  cantidad: insumoId ? '1' : '', // al elegir un insumo se propone 1 paquete
   costoTotal: '',
+  costoTocado: false, // ¿el usuario escribió el costo? Si no, se calcula solo
 })
 
 const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100
@@ -36,14 +37,17 @@ export default function FormCompra({ insumos = [], insumoInicial = '', onGuardad
 
   // Number('') === 0: un campo vacío no debe contar como "0".
   const cantidadNum = form.cantidad === '' ? NaN : Number(form.cantidad)
-  const costoNum = form.costoTotal === '' ? NaN : Number(form.costoTotal)
   const unidadesNum = modoEfectivo === 'paquetes' ? cantidadNum * paquete : cantidadNum
-  const costoPorUnidad = unidadesNum > 0 && costoNum >= 0 ? costoNum / unidadesNum : null
 
-  // Lo que costaría comprar esa cantidad al costo promedio actual (atajo para no escribirlo).
+  // Costo: se calcula solo con el costo actual del insumo × lo que compras.
+  // Si se paga otro precio, basta escribirlo.
   const costoActual = Number(insumo?.costo_unitario ?? 0)
   const costoHabitual =
     insumo && costoActual > 0 && unidadesNum > 0 ? redondear2(costoActual * unidadesNum) : null
+  const costoAuto = !form.costoTocado && costoHabitual !== null
+  const costoTexto = form.costoTocado ? form.costoTotal : costoHabitual !== null ? String(costoHabitual) : ''
+  const costoNum = costoTexto === '' ? NaN : Number(costoTexto)
+  const costoPorUnidad = unidadesNum > 0 && costoNum >= 0 ? costoNum / unidadesNum : null
 
   // Misma fórmula que el trigger de la base de datos (costo promedio ponderado).
   const proyeccion = useMemo(() => {
@@ -62,6 +66,19 @@ export default function FormCompra({ insumos = [], insumoInicial = '', onGuardad
 
   function cambiar(campo, valor) {
     setForm((previo) => ({ ...previo, [campo]: valor }))
+    setError(null)
+    setExito(null)
+  }
+
+  function elegirInsumo(valor) {
+    // Al elegir el insumo ya queda 1 paquete y el costo calculado: solo se corrige si hace falta.
+    setForm((previo) => ({
+      ...previo,
+      insumoId: valor,
+      cantidad: previo.cantidad === '' && valor ? '1' : previo.cantidad,
+      costoTotal: '',
+      costoTocado: false,
+    }))
     setError(null)
     setExito(null)
   }
@@ -122,7 +139,7 @@ export default function FormCompra({ insumos = [], insumoInicial = '', onGuardad
           id="compra-insumo"
           className="input"
           value={form.insumoId}
-          onChange={(e) => cambiar('insumoId', e.target.value)}
+          onChange={(e) => elegirInsumo(e.target.value)}
           required
         >
           <option value="">Selecciona un insumo…</option>
@@ -149,9 +166,8 @@ export default function FormCompra({ insumos = [], insumoInicial = '', onGuardad
               type="button"
               onClick={() => setModo(id)}
               aria-pressed={modoEfectivo === id}
-              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${
-                modoEfectivo === id ? 'bg-white text-brand-700 shadow-sm' : 'text-brand-700/70'
-              }`}
+              className={`flex-1 rounded-lg py-2 text-xs font-semibold transition ${modoEfectivo === id ? 'bg-white text-brand-700 shadow-sm' : 'text-brand-700/70'
+                }`}
             >
               {texto}
             </button>
@@ -194,18 +210,14 @@ export default function FormCompra({ insumos = [], insumoInicial = '', onGuardad
             min="0"
             step="any"
             placeholder="164.00"
-            value={form.costoTotal}
-            onChange={(e) => cambiar('costoTotal', e.target.value)}
+            value={costoTexto}
+            onChange={(e) =>
+              setForm((previo) => ({ ...previo, costoTotal: e.target.value, costoTocado: true }))
+            }
             required
           />
-          {costoHabitual !== null && form.costoTotal === '' && (
-            <button
-              type="button"
-              onClick={() => cambiar('costoTotal', String(costoHabitual))}
-              className="mt-1.5 rounded-lg bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700"
-            >
-              Costo habitual: {bs(costoHabitual)}
-            </button>
+          {costoAuto && (
+            <p className="mt-1 text-xs text-slate-500">Calculado solo. Cámbialo si pagaste otro precio.</p>
           )}
         </div>
       </div>
@@ -243,6 +255,14 @@ export default function FormCompra({ insumos = [], insumoInicial = '', onGuardad
                   {num(proyeccion.nuevoStock)} {insumo.unidad}
                 </span>
               </div>
+              {Number(insumo.precio_reposicion ?? 0) > 0 &&
+                proyeccion.nuevoCosto > Number(insumo.precio_reposicion) && (
+                  <p className="flex items-start gap-1.5 pt-1 text-xs font-medium text-red-600">
+                    <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    El costo quedaría por encima de lo que descuentas ({bsUnidad(insumo.precio_reposicion)}).
+                    Sube el descuento en Stock.
+                  </p>
+                )}
             </>
           )}
         </div>

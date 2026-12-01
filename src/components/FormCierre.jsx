@@ -1,48 +1,63 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useOffline } from '../context/OfflineContext' // ← faltaba este import (ReferenceError al abrir Cierre)
+import { useOffline } from '../context/OfflineContext'
 import { supabase } from '../lib/supabase'
 import { bs, hoyISO, num } from '../lib/format'
 import { enviarOEncolar } from '../lib/offline'
-import { esInsumoPlatos, INSUMO_PLATOS } from '../lib/constants'
 import { mensajeError } from '../lib/errores'
 import Icono from './Iconos'
 
+const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100
+
+// Texto de un campo -> número positivo (vacío o inválido = 0).
+const aCantidad = (texto) => {
+  const n = texto === '' || texto == null ? 0 : Number(texto)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/**
+ * Cierre del día: se anotan platos y total vendido y el sistema descuenta TODOS los
+ * insumos gastados. Los que dependen de los platos (consumo_por_plato) se llenan solos;
+ * el resto se anota solo si se usó. Reserva − costo real = margen.
+ */
 export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [], onGuardado }) {
   const { refrescarPendientes } = useOffline()
   const [platos, setPlatos] = useState('')
   const [total, setTotal] = useState('')
-  const [existente, setExistente] = useState(null)
+  const [manual, setManual] = useState({}) // insumoId -> texto escrito a mano (pisa el cálculo automático)
+  const [guardado, setGuardado] = useState({ existente: null, previos: {} })
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState(null)
   const [exito, setExito] = useState(null)
 
-  // El insumo se busca por nombre exacto, igual que la función SQL. Antes se usaba
-  // una regex y, si no coincidía, `insumos[0]`: podía descontar de otro insumo.
-  const insumoPlatos = useMemo(() => insumos.find(esInsumoPlatos) ?? null, [insumos])
+  const { existente, previos } = guardado
 
-  // ¿Ya existe un cierre para la fecha elegida? Primero en la lista recibida (últimos 30);
-  // si no está, se consulta esa fecha puntual (una fecha antigua no estaba en la lista).
+  // ¿Ya hay cierre en esa fecha? Primero en la lista recibida (últimos 30); si no está,
+  // se consulta la fecha puntual. También se trae qué insumos se gastaron y a qué precios.
   const enLista = useMemo(
     () => cierres.find((c) => String(c.fecha).slice(0, 10) === fecha) ?? null,
     [cierres, fecha]
   )
 
   useEffect(() => {
-    if (enLista) {
-      setExistente(enLista)
-      return
-    }
-    setExistente(null)
+    setGuardado({ existente: enLista, previos: {} })
     if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) return
 
     let activo = true
-    supabase
-      .from('ventas_diarias')
-      .select('*')
-      .eq('fecha', fecha)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (activo) setExistente(data ?? null)
+    Promise.all([
+      enLista
+        ? { data: enLista }
+        : supabase.from('ventas_diarias').select('*').eq('fecha', fecha).maybeSingle(),
+      supabase
+        .from('cierre_consumos')
+        .select('insumo_id, cantidad, reserva_unit, costo_unit')
+        .eq('fecha', fecha),
+    ])
+      .then(([v, c]) => {
+        if (!activo) return
+        setGuardado({
+          existente: v.data ?? enLista,
+          previos: Object.fromEntries((c.data ?? []).map((x) => [String(x.insumo_id), x])),
+        })
       })
       .catch(() => { })
     return () => {
@@ -50,49 +65,72 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
     }
   }, [fecha, enLista])
 
-  // Precarga los valores del cierre existente solo cuando cambia la fecha o aparece
-  // el cierre; no pisa lo que el usuario está escribiendo en recargas posteriores.
+  // Precarga lo ya guardado solo al cambiar de fecha o cuando aparece el cierre;
+  // no pisa lo que se está escribiendo en recargas posteriores.
   const cargadoPara = useRef(null)
   useEffect(() => {
-    const clave = `${fecha}|${existente?.id ?? existente?.fecha ?? 'nuevo'}`
+    const clave = `${fecha}|${existente?.id ?? existente?.fecha ?? 'nuevo'}|${Object.keys(previos).length}`
     if (cargadoPara.current === clave) return
     cargadoPara.current = clave
-    if (existente) {
-      setPlatos(String(existente.platos_vendidos ?? ''))
-      setTotal(String(existente.total_vendido ?? ''))
-    } else {
-      setPlatos('')
-      setTotal('')
-    }
-  }, [fecha, existente])
+    setPlatos(existente ? String(existente.platos_vendidos ?? '') : '')
+    setTotal(existente ? String(existente.total_vendido ?? '') : '')
+    setManual({})
+  }, [fecha, existente, previos])
 
   const platosNum = platos === '' ? NaN : Number(platos)
   const totalNum = total === '' ? NaN : Number(total)
   const platosValidos = Number.isInteger(platosNum) && platosNum >= 0
   const n = platosValidos ? platosNum : 0
+  const sinCambios = Boolean(existente) && n === Number(existente.platos_vendidos)
 
-  // Misma lógica que registrar_cierre(): si el día ya estaba cerrado se conservan
-  // los precios originales; si no, se usan los actuales del insumo.
-  const previos = Number(existente?.platos_vendidos ?? 0)
-  const conservaPrecios = Boolean(existente) && previos > 0
-  const reservaUnit = conservaPrecios
-    ? Number(existente.reserva ?? 0) / previos
-    : Number(insumoPlatos?.precio_reposicion ?? 0)
-  const costoUnit = conservaPrecios
-    ? Number(existente.costo_real ?? 0) / previos
-    : Number(insumoPlatos?.costo_unitario ?? 0)
+  // Cantidad gastada de un insumo: lo escrito a mano > lo ya guardado > consumo_por_plato × platos.
+  function cantidadDe(insumo) {
+    const k = String(insumo.id)
+    if (k in manual) return manual[k]
+    const guardada = previos[k]?.cantidad
+    const porPlato = Number(insumo.consumo_por_plato ?? 0)
+    if (guardada !== undefined && (porPlato === 0 || sinCambios)) return String(guardada)
+    if (porPlato > 0) return n > 0 ? String(redondear2(porPlato * n)) : ''
+    return ''
+  }
 
-  const reserva = n * reservaUnit
-  const costoReal = n * costoUnit
-  const diferencia = reserva - costoReal
-  // El stock se mueve solo por la DIFERENCIA con el cierre previo (no por el total).
-  const delta = n - previos
-  const stockRestante = Number(insumoPlatos?.stock_actual ?? 0) - delta
+  const filas = insumos.map((insumo) => {
+    const prev = previos[String(insumo.id)]
+    const texto = cantidadDe(insumo)
+    const cant = aCantidad(texto)
+    // Si ese día ya se había gastado, se conservan los precios de entonces (igual que el servidor).
+    const reservaU = prev ? Number(prev.reserva_unit) : Number(insumo.precio_reposicion ?? 0)
+    const costoU = prev ? Number(prev.costo_unit) : Number(insumo.costo_unitario ?? 0)
+    const delta = cant - Number(prev?.cantidad ?? 0)
+    return {
+      insumo,
+      texto,
+      cant,
+      reserva: cant * reservaU,
+      costo: cant * costoU,
+      delta,
+      restante: Number(insumo.stock_actual ?? 0) - delta,
+      auto: Number(insumo.consumo_por_plato ?? 0) > 0,
+    }
+  })
+  const conRegla = filas.filter((f) => f.auto)
+  const otros = filas.filter((f) => !f.auto)
+
+  const reserva = filas.reduce((acc, f) => acc + f.reserva, 0)
+  const costoReal = filas.reduce((acc, f) => acc + f.costo, 0)
+  const margen = reserva - costoReal
+  const libre = Number.isFinite(totalNum) ? totalNum - reserva : null
   const precioPromedio = platosValidos && n > 0 && totalNum >= 0 ? totalNum / n : null
+  const negativos = filas.filter((f) => f.delta > 0 && f.restante < 0)
 
   function limpiarAvisos() {
     setError(null)
     setExito(null)
+  }
+
+  function cambiarCantidad(clave, texto) {
+    setManual((previo) => ({ ...previo, [clave]: texto }))
+    limpiarAvisos()
   }
 
   async function enviar(evento) {
@@ -100,17 +138,19 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
     if (guardando) return
     limpiarAvisos()
 
-    if (!insumoPlatos) {
-      return setError(`Primero registra el insumo "${INSUMO_PLATOS}" en el inventario.`)
-    }
     if (!fecha) return setError('Selecciona la fecha del cierre.')
     if (fecha > hoyISO()) return setError('No puedes registrar un cierre con fecha futura.')
     if (!platosValidos) return setError('Los platos vendidos deben ser un número entero (0 o más).')
     if (!(totalNum >= 0)) return setError('Ingresa el total vendido (no puede ser negativo).')
+    if (existente && insumos.length === 0) {
+      return setError('Espera a que carguen los insumos e inténtalo de nuevo.')
+    }
 
-    if (stockRestante < 0) {
+    if (negativos.length > 0) {
       const seguir = window.confirm(
-        `El stock de "${insumoPlatos.nombre}" quedará en ${num(stockRestante)}. ¿Falta registrar una compra? ¿Guardar el cierre igual?`
+        `Estos insumos quedarían en negativo: ${negativos
+          .map((f) => `${f.insumo.nombre} (${num(f.restante)})`)
+          .join(', ')}. ¿Falta registrar una compra? ¿Guardar el cierre igual?`
       )
       if (!seguir) return
     }
@@ -121,12 +161,15 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
         p_fecha: fecha,
         p_platos: platosNum,
         p_total: totalNum,
+        p_consumos: filas
+          .filter((f) => f.cant > 0)
+          .map((f) => ({ insumo_id: f.insumo.id, cantidad: redondear2(f.cant) })),
       })
 
       setExito(
         encolado
           ? 'Cierre guardado sin conexión. Se enviará automáticamente al recuperar internet.'
-          : `Cierre guardado: reserva ${bs(reserva)} · costo ${bs(costoReal)} · diferencia ${bs(diferencia)}.`
+          : `Cierre guardado: reserva ${bs(reserva)} · margen ${bs(margen)} · libre ${bs(libre ?? 0)}.`
       )
       if (encolado) refrescarPendientes()
       onGuardado?.()
@@ -158,8 +201,8 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
         {existente && (
           <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-700">
             <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Ya existe un cierre para esta fecha ({num(previos)} platos). Al guardar se actualizará y
-            el stock se ajustará solo por la diferencia.
+            Ya existe un cierre para esta fecha ({num(existente.platos_vendidos)} platos). Al guardar
+            se actualizará y el stock se ajustará solo por la diferencia.
           </p>
         )}
       </div>
@@ -176,7 +219,7 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
             inputMode="numeric"
             min="0"
             step="1"
-            placeholder="50"
+            placeholder="35"
             value={platos}
             onChange={(e) => {
               setPlatos(e.target.value)
@@ -196,7 +239,7 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
             inputMode="decimal"
             min="0"
             step="any"
-            placeholder="1400.00"
+            placeholder="980.00"
             value={total}
             onChange={(e) => {
               setTotal(e.target.value)
@@ -206,28 +249,71 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
           />
         </div>
       </div>
+      {precioPromedio !== null && (
+        <p className="-mt-2 text-xs text-slate-500">Venta promedio: {bs(precioPromedio)} por plato.</p>
+      )}
+
+      <div>
+        <p className="label">Insumos gastados hoy</p>
+        {insumos.length === 0 ? (
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-500">
+            Todavía no hay insumos. Agrégalos en la pestaña Stock para que el cierre los descuente.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {conRegla.length > 0 && (
+              <ul className="divide-y divide-slate-100 rounded-xl border border-brand-100 px-3">
+                {conRegla.map((f) => (
+                  <FilaInsumo key={f.insumo.id} f={f} onCambiar={cambiarCantidad} />
+                ))}
+              </ul>
+            )}
+            {otros.length > 0 && (
+              <details
+                className="rounded-xl border border-slate-200 px-3"
+                open={conRegla.length === 0 || otros.some((f) => f.cant > 0)}
+              >
+                <summary className="cursor-pointer py-2.5 text-sm font-medium text-slate-600">
+                  {conRegla.length > 0 ? 'Otros insumos (anota solo los que usaste)' : 'Insumos'}
+                </summary>
+                <ul className="divide-y divide-slate-100">
+                  {otros.map((f) => (
+                    <FilaInsumo key={f.insumo.id} f={f} onCambiar={cambiarCantidad} />
+                  ))}
+                </ul>
+              </details>
+            )}
+            {conRegla.length > 0 && (
+              <p className="text-xs text-slate-500">
+                Los de arriba se calculan solos con los platos; puedes corregir la cantidad.
+              </p>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="space-y-1.5 rounded-xl bg-brand-50 px-4 py-3 text-sm">
-        <Fila etiqueta="Reserva (reposición)" valor={bs(reserva)} />
-        <Fila etiqueta="Costo real de platos" valor={bs(costoReal)} />
-        {precioPromedio !== null && <Fila etiqueta="Venta promedio por plato" valor={bs(precioPromedio)} />}
+        <Fila etiqueta="Reserva para insumos (descontar)" valor={bs(reserva)} />
+        <Fila etiqueta="Costo real de los insumos" valor={bs(costoReal)} />
+        <Fila
+          etiqueta="Margen (reserva − costo)"
+          valor={bs(margen)}
+          color={margen >= 0 ? 'text-emerald-600' : 'text-red-600'}
+        />
         <div className="flex items-center justify-between border-t border-brand-200 pt-1.5">
-          <span className="font-semibold text-slate-700">Diferencia</span>
-          <strong className={diferencia >= 0 ? 'text-emerald-600' : 'text-red-600'}>
-            {bs(diferencia)}
+          <span className="font-semibold text-slate-700">Queda libre</span>
+          <strong className={libre !== null && libre < 0 ? 'text-red-600' : 'text-slate-900'}>
+            {libre === null ? '—' : bs(libre)}
           </strong>
         </div>
         <p className="pt-1 text-xs text-slate-500">
-          {insumoPlatos
-            ? delta === 0
-              ? `El stock de "${insumoPlatos.nombre}" no cambia (${num(insumoPlatos.stock_actual)}).`
-              : `${delta > 0 ? 'Se descontarán' : 'Se devolverán'} ${num(Math.abs(delta))} platos de "${insumoPlatos.nombre}" (quedarían ${num(stockRestante)}).`
-            : `No hay insumo "${INSUMO_PLATOS}" configurado.`}
+          Libre = total vendido − reserva para insumos. La reserva queda guardada para reponer.
         </p>
-        {insumoPlatos && stockRestante < 0 && (
+        {negativos.length > 0 && (
           <p className="flex items-start gap-1.5 text-xs font-medium text-red-600">
             <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            El stock quedaría negativo: revisa si falta registrar una compra.
+            Quedarían en negativo: {negativos.map((f) => f.insumo.nombre).join(', ')}. Revisa si falta
+            registrar una compra.
           </p>
         )}
       </div>
@@ -245,18 +331,46 @@ export default function FormCierre({ fecha, onFecha, insumos = [], cierres = [],
         </p>
       )}
 
-      <button type="submit" className="btn-primary" disabled={guardando || !insumoPlatos}>
+      <button type="submit" className="btn-primary" disabled={guardando}>
         {guardando ? 'Guardando…' : existente ? 'Actualizar cierre' : 'Guardar cierre del día'}
       </button>
     </form>
   )
 }
 
-function Fila({ etiqueta, valor }) {
+function FilaInsumo({ f, onCambiar }) {
+  const { insumo, texto, cant, reserva, restante, delta } = f
+  const enNegativo = delta > 0 && restante < 0
   return (
-    <div className="flex items-center justify-between">
+    <li className="flex items-center gap-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-slate-800">{insumo.nombre}</p>
+        <p className={`text-xs ${enNegativo ? 'font-medium text-red-600' : 'text-slate-500'}`}>
+          {cant > 0
+            ? `Descuenta ${bs(reserva)} · quedan ${num(restante)}`
+            : `Stock: ${num(insumo.stock_actual)} ${insumo.unidad ?? ''}`}
+        </p>
+      </div>
+      <input
+        className="input w-24 px-2 py-2 text-right"
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="any"
+        placeholder="0"
+        aria-label={`${insumo.nombre} gastados`}
+        value={texto}
+        onChange={(e) => onCambiar(String(insumo.id), e.target.value)}
+      />
+    </li>
+  )
+}
+
+function Fila({ etiqueta, valor, color = 'text-slate-800' }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
       <span className="text-slate-600">{etiqueta}</span>
-      <span className="font-semibold text-slate-800">{valor}</span>
+      <span className={`font-semibold ${color}`}>{valor}</span>
     </div>
   )
 }

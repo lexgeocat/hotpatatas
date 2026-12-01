@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { guardarCache, leerCache, enviarOEncolar } from '../lib/offline'
 import { esErrorDeRed, mensajeError } from '../lib/errores'
-import { esInsumoPlatos } from '../lib/constants'
+import { hoyISO } from '../lib/format'
 import { useOffline } from '../context/OfflineContext'
 
 const noNegativo = (valor) => {
   const n = Number(valor)
   return Number.isFinite(n) && n > 0 ? n : 0
 }
+
+const redondear2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100
 
 export function useInsumos() {
   const { syncVersion, refrescarPendientes } = useOffline()
@@ -69,6 +71,11 @@ export function useInsumos() {
     }
   }, [cargar, syncVersion])
 
+  /**
+   * Crea o edita un insumo.
+   * Al CREAR, el stock inicial (paquetes × unidades) puede entrar como una compra de hoy
+   * (registrar_compra): así no hay que anotarlo otra vez en Compras y el saldo cuadra.
+   */
   async function guardarInsumo(datos) {
     if (!supabase) throw new Error('Supabase no está configurado')
 
@@ -84,6 +91,7 @@ export function useInsumos() {
       unidades_por_paquete: Math.max(1, Math.round(Number(datos.unidades_por_paquete)) || 1),
       precio_reposicion: noNegativo(datos.precio_reposicion),
       stock_minimo: noNegativo(datos.stock_minimo),
+      consumo_por_plato: noNegativo(datos.consumo_por_plato),
     }
     // costo_unitario solo se envía si viene definido: al editar sin tocar el costo se omite,
     // así no se pisa el costo promedio que una compra reciente pudo recalcular.
@@ -104,12 +112,38 @@ export function useInsumos() {
         throw new Error('No se pudo actualizar: no tienes permiso o el insumo ya no existe.')
       }
     } else {
-      const { error: errorGuardado, status } = await supabase
+      const paquetes = noNegativo(datos.paquetes)
+      const unidades = redondear2(paquetes * base.unidades_por_paquete)
+      const comoCompra = Boolean(datos.registrar_compra) && unidades > 0
+
+      const {
+        data: nuevo,
+        error: errorGuardado,
+        status,
+      } = await supabase
         .from('insumos')
-        .insert({ ...base, stock_actual: noNegativo(datos.stock_actual) })
+        .insert({ ...base, stock_actual: comoCompra ? 0 : unidades })
+        .select('id')
+        .single()
       if (errorGuardado) {
         errorGuardado.status = status
         throw new Error(mensajeError(errorGuardado, 'No se pudo guardar el insumo.'))
+      }
+
+      if (comoCompra) {
+        // El trigger de compras sube el stock y fija el costo promedio.
+        const { error: errorCompra } = await supabase.from('compras').insert({
+          fecha: hoyISO(),
+          insumo_id: nuevo.id,
+          unidades,
+          costo_total: redondear2(paquetes * noNegativo(datos.costo_paquete)),
+        })
+        if (errorCompra) {
+          await cargar()
+          throw new Error(
+            `El insumo se creó, pero no se pudo registrar su compra inicial (${mensajeError(errorCompra)}). Regístrala en Compras.`
+          )
+        }
       }
     }
     await cargar()

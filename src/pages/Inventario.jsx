@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useInsumos } from '../hooks/useInsumos'
 import { useOffline } from '../context/OfflineContext'
 import { bs, bsUnidad, num } from '../lib/format'
@@ -18,21 +19,16 @@ const VACIO = {
   nombre: '',
   unidad: 'unidad',
   unidades_por_paquete: '1',
-  costo_paquete: '',
+  costo_paquete: '', // precio del paquete: de aquí sale el costo por unidad
   costo_unitario_original: 0, // solo al editar: costo promedio vigente
-  costoTocado: false, // ¿el usuario escribió el costo del paquete?
-  precio_reposicion: '',
-  reposicionTocada: false, // ¿el usuario escribió el precio de reposición? (si no, se sugiere)
-  stock_actual: '',
-  stock_minimo: '',
+  costoTocado: false, // ¿el usuario escribió el precio del paquete?
+  precio_reposicion: '', // "descontar" por unidad
+  reposicionTocada: false, // si no lo escribió, se sugiere solo
+  consumo_por_plato: '', // cuánto se gasta por plato vendido (vacío = 0)
+  stock_minimo: '', // vacío = 20 % de un paquete
+  paquetes: '1', // solo al crear: paquetes que hay hoy
+  comoCompra: true, // solo al crear: registrar ese stock como compra
 }
-
-const CAMPOS_NUMERICOS = [
-  ['unidades_por_paquete', 'Las unidades por paquete'],
-  ['precio_reposicion', 'El precio de reposición'],
-  ['stock_minimo', 'El stock mínimo'],
-  ['stock_actual', 'El stock inicial'],
-]
 
 export default function Inventario() {
   const { insumos, cargando, error, desdeCache, guardarInsumo, ajustarStock, eliminarInsumo } =
@@ -70,11 +66,11 @@ export default function Inventario() {
   const editando = Boolean(form.id)
   const editandoPlatos = editando && esInsumoPlatos(form)
 
-  // ---- Costos derivados del formulario -----------------------------------
-  // Se escribe el costo del PAQUETE y el costo por unidad se calcula solo.
+  // ---- Todo lo que se calcula solo ------------------------------------------
+  // Se escribe el precio del PAQUETE; el costo por unidad (por mayor) sale de dividirlo.
   const paquete = Math.max(1, Math.round(Number(form.unidades_por_paquete)) || 1)
   const usaCostoEscrito = form.costoTocado || !editando
-  // Al editar sin tocar el costo, se muestra el vigente (costo promedio) sin modificarlo.
+  // Al editar sin tocar el precio, se muestra el vigente (costo promedio) sin modificarlo.
   const costoPaqueteTexto = usaCostoEscrito
     ? form.costo_paquete
     : String(costoPaqueteDesdeUnitario(form.costo_unitario_original, paquete))
@@ -83,13 +79,21 @@ export default function Inventario() {
     ? costoUnitarioDesdePaquete(costoPaqueteNum, paquete)
     : Number(form.costo_unitario_original)
 
-  // Reposición: si el usuario no la escribió, se sugiere (costo redondeado hacia arriba a 10 centavos).
+  // "Descontar": si no se escribe, se sugiere el costo redondeado hacia arriba a 10 centavos.
   const reposicionSugerida = costoUnitario ? sugerirReposicion(costoUnitario) : null
   const reposicionTexto = form.reposicionTocada
     ? form.precio_reposicion
     : reposicionSugerida !== null
       ? String(reposicionSugerida)
       : ''
+  // Margen = lo que se descuenta − lo que cuesta (ganancia sobre el insumo).
+  const margen =
+    costoUnitario != null && reposicionTexto !== '' ? Number(reposicionTexto) - costoUnitario : null
+
+  const minimoAuto = Math.ceil(paquete * 0.2)
+  const paquetesNum = form.paquetes === '' ? 0 : Number(form.paquetes)
+  const stockInicial = Number.isFinite(paquetesNum) ? paquetesNum * paquete : 0
+  const totalInicial = Number.isFinite(paquetesNum) && costoPaqueteNum >= 0 ? paquetesNum * costoPaqueteNum : 0
 
   function abrirNuevo() {
     setForm(VACIO)
@@ -98,17 +102,17 @@ export default function Inventario() {
   }
 
   function abrirEditar(insumo) {
+    const porPlato = Number(insumo.consumo_por_plato ?? 0)
     setForm({
+      ...VACIO,
       id: insumo.id,
       nombre: insumo.nombre ?? '',
       unidad: insumo.unidad ?? 'unidad',
       unidades_por_paquete: String(insumo.unidades_por_paquete ?? 1),
-      costo_paquete: '',
       costo_unitario_original: Number(insumo.costo_unitario ?? 0),
-      costoTocado: false,
       precio_reposicion: String(insumo.precio_reposicion ?? ''),
       reposicionTocada: true, // se respeta el valor guardado
-      stock_actual: String(insumo.stock_actual ?? ''),
+      consumo_por_plato: porPlato > 0 ? String(porPlato) : '',
       stock_minimo: String(insumo.stock_minimo ?? ''),
     })
     setErrorForm(null)
@@ -133,14 +137,17 @@ export default function Inventario() {
     if (!(Number(form.unidades_por_paquete) >= 1)) {
       return 'Las unidades por paquete deben ser al menos 1.'
     }
-    if (usaCostoEscrito && costoPaqueteTexto !== '' && !(costoPaqueteNum >= 0)) {
-      return 'El costo del paquete no puede ser negativo.'
+    if (usaCostoEscrito && !(costoPaqueteNum >= 0)) {
+      return 'Escribe el precio del paquete (0 o más).'
     }
 
-    const valores = { ...form, precio_reposicion: reposicionTexto }
-    for (const [campo, etiqueta] of CAMPOS_NUMERICOS) {
-      if (campo === 'stock_actual' && editando) continue // al editar no se envía
-      const valor = valores[campo]
+    const numeros = [
+      [reposicionTexto, 'El monto a descontar'],
+      [form.stock_minimo, 'El stock mínimo'],
+      [form.consumo_por_plato, 'El gasto por plato'],
+      ...(editando ? [] : [[form.paquetes, 'Los paquetes']]),
+    ]
+    for (const [valor, etiqueta] of numeros) {
       if (valor === '') continue
       const n = Number(valor)
       if (!Number.isFinite(n) || n < 0) return `${etiqueta} no puede ser negativo.`
@@ -164,11 +171,14 @@ export default function Inventario() {
         nombre: form.nombre,
         unidad: form.unidad,
         unidades_por_paquete: paquete,
-        // Al editar sin tocar el costo se omite (undefined) para no pisar el costo promedio.
+        // Al editar sin tocar el precio se omite (undefined) para no pisar el costo promedio.
         costo_unitario: usaCostoEscrito ? (costoUnitario ?? 0) : undefined,
         precio_reposicion: reposicionTexto,
-        stock_actual: form.stock_actual,
-        stock_minimo: form.stock_minimo,
+        stock_minimo: form.stock_minimo === '' ? minimoAuto : form.stock_minimo,
+        consumo_por_plato: form.consumo_por_plato,
+        paquetes: form.paquetes,
+        costo_paquete: costoPaqueteNum,
+        registrar_compra: form.comoCompra,
       })
       setModalInsumo(false)
       setMensaje(form.id ? 'Insumo actualizado.' : 'Insumo agregado al inventario.')
@@ -227,7 +237,7 @@ export default function Inventario() {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Inventario</h1>
-          <p className="text-sm text-slate-500">Stock, costos y alertas de reposición.</p>
+          <p className="text-sm text-slate-500">Tus insumos, cuánto cuestan y cuánto descontar.</p>
         </div>
         <button
           type="button"
@@ -294,24 +304,34 @@ export default function Inventario() {
             const stock = Number(insumo.stock_actual)
             const negativo = stock < 0
             const bajo = stock <= Number(insumo.stock_minimo ?? 0)
-            const costoPaquete = costoPaqueteDesdeUnitario(
-              insumo.costo_unitario,
-              insumo.unidades_por_paquete
-            )
+            const costo = Number(insumo.costo_unitario ?? 0)
+            const margenInsumo = Number(insumo.precio_reposicion ?? 0) - costo
+            const porPlato = Number(insumo.consumo_por_plato ?? 0)
+            const costoPaquete = costoPaqueteDesdeUnitario(costo, insumo.unidades_por_paquete)
             return (
               <li key={insumo.id} className="card">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-slate-900">{insumo.nombre}</p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Costo {bsUnidad(insumo.costo_unitario)} c/u · Reposición{' '}
-                      {bsUnidad(insumo.precio_reposicion)}
+                      Costo {bsUnidad(costo)} · Descuenta {bsUnidad(insumo.precio_reposicion)}
                     </p>
+                    <p
+                      className={`text-xs font-semibold ${margenInsumo < 0 ? 'text-red-600' : 'text-emerald-600'}`}
+                    >
+                      Margen {bsUnidad(margenInsumo)} por unidad
+                      {margenInsumo < 0 ? ' · sube el descuento' : ''}
+                    </p>
+                    {porPlato > 0 && (
+                      <p className="text-xs text-brand-700">
+                        Se descuenta solo: {num(porPlato)} por plato vendido
+                      </p>
+                    )}
                   </div>
                   <span
                     className={`badge shrink-0 ${negativo || bajo
-                      ? 'bg-red-100 text-red-700'
-                      : 'bg-emerald-100 text-emerald-700'
+                        ? 'bg-red-100 text-red-700'
+                        : 'bg-emerald-100 text-emerald-700'
                       }`}
                   >
                     {negativo ? 'Stock negativo' : bajo ? 'Stock bajo' : 'OK'}
@@ -331,7 +351,15 @@ export default function Inventario() {
                         : ''}
                     </p>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    {(bajo || negativo) && (
+                      <Link
+                        to={`/compras?insumo=${insumo.id}`}
+                        className="rounded-xl bg-brand-500 px-3 py-2 text-xs font-semibold text-white"
+                      >
+                        Comprar
+                      </Link>
+                    )}
                     <button
                       type="button"
                       onClick={() => abrirAjuste(insumo)}
@@ -369,33 +397,28 @@ export default function Inventario() {
         onCerrar={() => setModalInsumo(false)}
       >
         <form onSubmit={guardar} className="space-y-3">
-          <div>
-            <label className="label" htmlFor="insumo-nombre">
-              Nombre
-            </label>
-            <input
-              id="insumo-nombre"
-              className="input"
-              placeholder="Pollo"
-              value={form.nombre}
-              onChange={(e) => setForm({ ...form, nombre: e.target.value })}
-              disabled={editandoPlatos}
-              required
-            />
-            {editandoPlatos && (
-              <p className="mt-1 text-xs text-slate-500">
-                Este insumo es del sistema: el cierre del día depende de su nombre.
-              </p>
-            )}
-          </div>
+          <Campo
+            id="insumo-nombre"
+            etiqueta="Nombre"
+            placeholder="Platos normales"
+            valor={form.nombre}
+            onChange={(v) => setForm({ ...form, nombre: v })}
+            disabled={editandoPlatos}
+            ayuda={
+              editandoPlatos
+                ? 'Este insumo lo usa el panel para calcular cuántos días alcanzan: su nombre no se cambia.'
+                : null
+            }
+          />
 
           <div className="grid grid-cols-2 gap-3">
             <Campo
-              id="insumo-unidad"
-              etiqueta="Unidad"
-              valor={form.unidad}
-              onChange={(v) => setForm({ ...form, unidad: v })}
-              placeholder="unidad / kg / litro"
+              id="insumo-costo-paquete"
+              etiqueta="Precio del paquete (Bs)"
+              tipo="number"
+              valor={costoPaqueteTexto}
+              onChange={(v) => setForm({ ...form, costo_paquete: v, costoTocado: true })}
+              placeholder="165"
             />
             <Campo
               id="insumo-paquete"
@@ -406,76 +429,98 @@ export default function Inventario() {
               placeholder="400"
             />
             <Campo
-              id="insumo-costo-paquete"
-              etiqueta="Costo del paquete (Bs)"
+              id="insumo-reposicion"
+              etiqueta="Descontar por unidad (Bs)"
               tipo="number"
-              valor={costoPaqueteTexto}
-              onChange={(v) => setForm({ ...form, costo_paquete: v, costoTocado: true })}
-              placeholder="164.00"
+              valor={reposicionTexto}
+              onChange={(v) => setForm({ ...form, precio_reposicion: v, reposicionTocada: true })}
+              placeholder="0.50"
+              ayuda={!form.reposicionTocada && reposicionSugerida !== null ? 'Sugerido; puedes cambiarlo.' : null}
             />
-            <div>
-              <p className="label">Costo por unidad</p>
-              <p className="flex min-h-[3rem] items-center rounded-xl bg-brand-50 px-3 text-base font-bold text-brand-700">
-                {costoUnitario !== null && costoUnitario !== undefined ? bsUnidad(costoUnitario) : '—'}
-              </p>
-            </div>
+            <Campo
+              id="insumo-unidad"
+              etiqueta="Se cuenta en"
+              valor={form.unidad}
+              onChange={(v) => setForm({ ...form, unidad: v })}
+              placeholder="unidad / par / litro"
+            />
           </div>
 
-          {costoUnitario > 0 && paquete > 1 && usaCostoEscrito && (
-            <p className="-mt-1 text-xs text-slate-500">
-              {bs(costoPaqueteNum)} ÷ {num(paquete)} unidades = {bsUnidad(costoUnitario)} por unidad.
+          <div className="space-y-1.5 rounded-xl bg-brand-50 px-4 py-3 text-sm">
+            <FilaCalculo
+              etiqueta="Costo por unidad (por mayor)"
+              valor={costoUnitario != null ? bsUnidad(costoUnitario) : '—'}
+            />
+            <FilaCalculo
+              etiqueta="Margen por unidad (ganancia)"
+              valor={margen !== null ? bsUnidad(margen) : '—'}
+              color={margen !== null && margen < 0 ? 'text-red-600' : 'text-emerald-600'}
+            />
+            <p className="text-xs text-slate-500">
+              {usaCostoEscrito && paquete > 1 && costoPaqueteNum >= 0
+                ? `${bs(costoPaqueteNum)} ÷ ${num(paquete)} = ${bsUnidad(costoUnitario)} por unidad. `
+                : ''}
+              Margen = lo que descuentas − lo que te cuesta.
             </p>
-          )}
+            {margen !== null && margen < 0 && (
+              <p className="flex items-start gap-1.5 text-xs font-medium text-red-600">
+                <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Descuentas menos de lo que cuesta: al reponer te faltaría plata.
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Campo
-                id="insumo-reposicion"
-                etiqueta="Reposición por unidad (Bs)"
-                tipo="number"
-                valor={reposicionTexto}
-                onChange={(v) => setForm({ ...form, precio_reposicion: v, reposicionTocada: true })}
-                placeholder="0.50"
-              />
-              {!form.reposicionTocada && reposicionSugerida !== null && (
-                <p className="mt-1 text-xs text-slate-500">Sugerido automáticamente; puedes cambiarlo.</p>
-              )}
-            </div>
+            <Campo
+              id="insumo-por-plato"
+              etiqueta="Se gasta por plato"
+              tipo="number"
+              valor={form.consumo_por_plato}
+              onChange={(v) => setForm({ ...form, consumo_por_plato: v })}
+              placeholder="0"
+              ayuda="Déjalo en 0 si no depende de los platos: lo anotas al cerrar."
+            />
             <Campo
               id="insumo-minimo"
-              etiqueta="Stock mínimo"
+              etiqueta="Avisar cuando queden"
               tipo="number"
               valor={form.stock_minimo}
               onChange={(v) => setForm({ ...form, stock_minimo: v })}
+              placeholder={String(minimoAuto)}
+              ayuda="Vacío = 20 % de un paquete."
             />
           </div>
 
           {!editando && (
-            <div>
+            <div className="space-y-2 rounded-xl border border-brand-100 px-3 py-3">
               <Campo
-                id="insumo-stock"
-                etiqueta="Stock inicial"
+                id="insumo-paquetes"
+                etiqueta="Paquetes que tienes hoy"
                 tipo="number"
-                valor={form.stock_actual}
-                onChange={(v) => setForm({ ...form, stock_actual: v })}
+                valor={form.paquetes}
+                onChange={(v) => setForm({ ...form, paquetes: v })}
+                ayuda={`= ${num(stockInicial)} ${form.unidad || 'unidad'} de stock inicial`}
               />
-              {paquete > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, stock_actual: String(paquete) })}
-                  className="mt-1.5 rounded-lg bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700"
-                >
-                  1 paquete = {num(paquete)}
-                </button>
-              )}
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 accent-orange-500"
+                  checked={form.comoCompra}
+                  onChange={(e) => setForm({ ...form, comoCompra: e.target.checked })}
+                />
+                <span>
+                  Registrar como compra de hoy ({bs(totalInicial)}). Ya no la anotas en Compras.
+                </span>
+              </label>
             </div>
           )}
 
-          <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
-            {editando
-              ? 'El stock no se edita aquí: cambia con compras y cierres, o con "Ajustar" (conteo físico). Si no cambias el costo del paquete, se conserva el costo promedio actual; cada compra lo recalcula.'
-              : 'Escribe el costo del paquete y cuántas unidades trae: el costo por unidad se calcula solo. Cada compra futura lo recalcula (costo promedio ponderado).'}
-          </p>
+          {editando && (
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
+              El stock no se edita aquí: cambia con compras y cierres, o con "Ajustar" (conteo
+              físico). Si no cambias el precio del paquete se conserva el costo promedio actual.
+            </p>
+          )}
 
           {errorForm && (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{errorForm}</p>
@@ -517,10 +562,10 @@ export default function Inventario() {
                 Sistema: {num(modalAjuste.stock_actual)} →{' '}
                 <span
                   className={`font-semibold ${deltaAjuste === 0
-                    ? 'text-slate-600'
-                    : deltaAjuste > 0
-                      ? 'text-emerald-600'
-                      : 'text-red-600'
+                      ? 'text-slate-600'
+                      : deltaAjuste > 0
+                        ? 'text-emerald-600'
+                        : 'text-red-600'
                     }`}
                 >
                   {deltaAjuste === 0
@@ -555,7 +600,16 @@ function Resumen({ etiqueta, valor, alerta }) {
   )
 }
 
-function Campo({ id, etiqueta, valor, onChange, tipo = 'text', placeholder }) {
+function FilaCalculo({ etiqueta, valor, color = 'text-brand-700' }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-slate-600">{etiqueta}</span>
+      <strong className={color}>{valor}</strong>
+    </div>
+  )
+}
+
+function Campo({ id, etiqueta, valor, onChange, tipo = 'text', placeholder, ayuda, disabled }) {
   return (
     <div>
       <label className="label" htmlFor={id}>
@@ -570,8 +624,10 @@ function Campo({ id, etiqueta, valor, onChange, tipo = 'text', placeholder }) {
         step={tipo === 'number' ? 'any' : undefined}
         placeholder={placeholder}
         value={valor}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       />
+      {ayuda && <p className="mt-1 text-xs text-slate-500">{ayuda}</p>}
     </div>
   )
 }

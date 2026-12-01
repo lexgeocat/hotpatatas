@@ -1,8 +1,9 @@
 /**
- * Insumo "de sistema": el cierre del día descuenta platos de este insumo.
- * El nombre debe coincidir con el usado en supabase/schema.sql (registrar_cierre).
+ * Insumo principal de los platos: el panel lo usa para estimar cuántos días alcanzan.
+ * El descuento diario NO depende de este nombre: cada insumo define cuánto se gasta
+ * por plato (consumo_por_plato) y el cierre del día lo calcula solo.
  */
-export const INSUMO_PLATOS = 'Platos desechables'
+export const INSUMO_PLATOS = 'Platos normales'
 
 export function esInsumoPlatos(insumo) {
   return (
